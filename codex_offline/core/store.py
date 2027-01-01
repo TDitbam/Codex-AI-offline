@@ -1,0 +1,82 @@
+"""Settings and saved chats: JSON files in %APPDATA%\\Codex-AI-offline."""
+import json
+import os
+import re
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+DEFAULTS = {"url": "http://127.0.0.1:11434", "model": "", "num_ctx": 16384, "think": False,
+            "auto_edit": False, "run_as_admin": False, "tts_off": [], "tts_mic": [], "tests": {}, "remote": False, "remote_phones": [],
+            "workspace": ""}
+
+
+def data_dir():
+    override = os.environ.get("CODEX_OFFLINE_HOME")
+    if override:
+        return Path(override)
+    if os.name == "nt":
+        return Path(os.environ.get("APPDATA") or Path.home()) / "Codex-AI-offline"
+    return Path.home() / ".codex-ai-offline"
+
+
+def _write(path, value):
+    """Write beside the file and swap, so a crash never leaves half a file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def _read(path):
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+class Store:
+    def __init__(self, folder=None):
+        self.folder = Path(folder) if folder else data_dir()
+        self.sessions = self.folder / "sessions"
+        saved = _read(self.folder / "settings.json") or {}
+        # A value of the wrong type (edited by hand) falls back to the default.
+        self.settings = {key: saved[key] if type(saved.get(key)) is type(value) else value
+                         for key, value in DEFAULTS.items()}
+
+    def set(self, key, value):
+        self.settings[key] = value
+        _write(self.folder / "settings.json", self.settings)
+
+    def _path(self, session_id):
+        if not re.fullmatch(r"[0-9a-f-]{8,64}", session_id or ""):
+            raise ValueError("bad session id")
+        return self.sessions / (session_id + ".json")
+
+    def save_session(self, session):
+        session["updated"] = datetime.now().isoformat(timespec="seconds")
+        _write(self._path(session["id"]), session)
+
+    def load_session(self, session_id):
+        session = _read(self._path(session_id))
+        if not session or not isinstance(session.get("rows"), list) or not isinstance(session.get("history"), list):
+            return None
+        return session
+
+    def delete_session(self, session_id):
+        self._path(session_id).unlink(missing_ok=True)
+
+    def list_sessions(self, workspace):
+        """Chats of one project folder, newest first."""
+        found = []
+        for path in self.sessions.glob("*.json"):
+            session = _read(path)
+            if session and session.get("workspace") == workspace and session.get("id") == path.stem:
+                found.append({"id": path.stem, "title": str(session.get("title") or "แชท"),
+                              "updated": str(session.get("updated") or "")})
+        return sorted(found, key=lambda s: s["updated"], reverse=True)
+
+
+def new_session(workspace):
+    return {"id": uuid.uuid4().hex, "title": "", "workspace": workspace, "rows": [], "history": [], "plan": None}

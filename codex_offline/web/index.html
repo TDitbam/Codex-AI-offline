@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<meta name="theme-color" content="#171A21">
+<title>Codex AI Offline</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<form id="pair" hidden>
+  <h1>Codex AI Offline</h1>
+  <label for="code">กดปุ่ม "มือถือ" ในโปรแกรมที่คอม แล้วใส่รหัส 6 หลัก</label>
+  <input id="code" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="000000">
+  <button class="primary">จับคู่</button>
+  <p id="pairError" class="bad" role="alert"></p>
+</form>
+
+<div id="app" hidden>
+  <header>
+    <select id="chats" aria-label="เลือกแชท"></select>
+    <button id="new">+ แชทใหม่</button>
+    <button id="voice" aria-pressed="false">🔇 อ่านคำตอบ</button>
+  </header>
+  <p id="note" role="status" hidden></p>
+  <main id="rows"></main>
+  <section id="plan" hidden></section>
+  <section id="ask" hidden>
+    <b id="askTitle"></b>
+    <pre id="askTarget"></pre>
+    <div id="askDiff"></div>
+    <p id="askNote"></p>
+    <div class="buttons"><button id="deny">ไม่อนุญาต</button><button id="allow" class="good">อนุญาต</button></div>
+  </section>
+  <form id="send">
+    <textarea id="text" rows="1" placeholder="พิมพ์งานที่อยากให้ทำ"></textarea>
+    <button id="go" class="primary">ส่ง</button>
+  </form>
+  <p id="status"></p>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

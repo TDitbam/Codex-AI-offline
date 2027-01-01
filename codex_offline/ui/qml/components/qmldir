@@ -1,0 +1,13 @@
+singleton Theme 1.0 Theme.qml
+AppButton 1.0 AppButton.qml
+AppComboBox 1.0 AppComboBox.qml
+AppSwitch 1.0 AppSwitch.qml
+CodeBlock 1.0 CodeBlock.qml
+Message 1.0 Message.qml
+PermissionCard 1.0 PermissionCard.qml
+Sidebar 1.0 Sidebar.qml
+Editor 1.0 Editor.qml
+SystemTts 1.0 SystemTts.qml
+PlanCard 1.0 PlanCard.qml
+ProjectPanel 1.0 ProjectPanel.qml
+RemotePanel 1.0 RemotePanel.qml

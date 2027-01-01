@@ -1,0 +1,244 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Dialogs
+import QtQuick.Layouts
+import CodexOffline
+import "components"
+
+ApplicationWindow {
+    id: root
+    readonly property var s: Backend.state
+    title: (s.workspace_name ? s.workspace_name + " - " : "") + "Codex AI Offline" + (s.is_admin ? " (Admin)" : "")
+    width: 1360
+    height: 860
+    minimumWidth: 900
+    minimumHeight: 600
+    visible: true
+    color: Theme.appBg
+
+    // Runs ``action`` now, or after the user gave up the unsaved text in the editor.
+    property var pending: null
+    function leaveFile(action) {
+        if (s.dirty) { pending = action; unsaved.open() } else action()
+    }
+    function send() { if (Backend.send(input.text)) { input.clear(); chat.follow = true } }
+
+    onClosing: function(close) {
+        if (s.dirty) { close.accepted = false; leaveFile(function() { Backend.closeFile(); root.close() }) }
+    }
+    Shortcut { sequences: [StandardKey.Save]; onActivated: editor.save() }
+    Shortcut { sequence: "Ctrl+N"; onActivated: Backend.newChat() }
+
+    FolderDialog { id: folderDialog; title: "เลือกโฟลเดอร์โปรเจกต์"; onAccepted: Backend.pickWorkspace(selectedFolder) }
+
+    Dialog {
+        id: unsaved
+        anchors.centerIn: parent
+        modal: true
+        padding: 20
+        background: Rectangle { color: Theme.surface; radius: Theme.radius; border.color: Theme.border }
+        contentItem: ColumnLayout {
+            spacing: 16
+            Text { text: "ไฟล์ " + root.s.file + " ยังไม่ได้บันทึก"; textFormat: Text.PlainText; color: Theme.text; font.pixelSize: Theme.sectionSize }
+            RowLayout {
+                spacing: 8
+                AppButton { label: "กลับไปแก้ต่อ"; onClicked: unsaved.close() }
+                AppButton { kind: "danger"; label: "ทิ้งที่แก้ไว้"; onClicked: { unsaved.close(); root.pending() } }
+            }
+        }
+    }
+
+    SplitView {
+        anchors.fill: parent
+        handle: Rectangle { implicitWidth: 4; color: SplitHandle.hovered ? Theme.accent : Theme.border }
+
+        Sidebar {
+            SplitView.preferredWidth: 250
+            SplitView.minimumWidth: 180
+            onPickFolder: root.leaveFile(function() { folderDialog.open() })
+            onOpenFile: function(path) { root.leaveFile(function() { Backend.openFile(path) }) }
+        }
+
+        ColumnLayout {
+            SplitView.fillWidth: true
+            SplitView.minimumWidth: 420
+            spacing: 0
+
+            // ----- top bar -----
+            Flow {
+                Layout.fillWidth: true
+                Layout.margins: 12
+                spacing: 10
+                AppComboBox {
+                    width: 190
+                    items: root.s.models.length ? root.s.models : [root.s.model || "ไม่มีโมเดล"]
+                    currentKey: root.s.model
+                    enabled: root.s.models.length > 0 && !root.s.busy
+                    onPicked: function(key) { Backend.setSetting("model", key) }
+                }
+                AppComboBox {
+                    width: 140
+                    items: root.s.contexts.map(function(n) { return { key: n, label: "Context " + n / 1024 + "K" } })
+                    currentKey: root.s.num_ctx
+                    enabled: !root.s.busy
+                    onPicked: function(key) { Backend.setSetting("num_ctx", key) }
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
+                    ToolTip.text: "ยิ่งมาก AI ยิ่งจำได้ยาว แต่ใช้แรมการ์ดจอมากขึ้นและช้าลง"
+                }
+                AppSwitch {
+                    height: Theme.controlHeight
+                    label: "คิดก่อนตอบ"
+                    checked: root.s.think
+                    enabled: root.s.can_think && !root.s.busy
+                    onToggled: Backend.setSetting("think", checked)
+                }
+                AppSwitch {
+                    height: Theme.controlHeight
+                    label: "แก้ไฟล์โดยไม่ต้องถาม"
+                    checked: root.s.auto_edit
+                    enabled: !root.s.busy
+                    onToggled: Backend.setSetting("auto_edit", checked)
+                }
+                AppSwitch {
+                    objectName: "adminSwitch"
+                    height: Theme.controlHeight
+                    label: "สิทธิ์ admin"
+                    checked: root.s.run_as_admin
+                    enabled: !root.s.busy && !root.s.dirty
+                    onToggled: {
+                        Backend.setRunAsAdmin(checked)
+                        checked = Qt.binding(function() { return root.s.run_as_admin })  // refused: back to off
+                    }
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
+                    ToolTip.text: "เปิดโปรแกรมใหม่ด้วยสิทธิ์ผู้ดูแลระบบ และขอสิทธิ์ทุกครั้งที่เปิด\nคำสั่งที่คุณอนุญาตให้ AI รันจะได้สิทธิ์ admin ด้วย"
+                }
+                ProjectPanel { onOpenRules: root.leaveFile(function() { Backend.openRules() }) }
+                RemotePanel {}
+                SystemTts {}
+                AppButton { kind: "ghost"; label: "ย้อนการแก้ล่าสุด"; enabled: root.s.can_undo && !root.s.busy; onClicked: Backend.undo() }
+                AppButton { kind: "ghost"; label: "เช็ก Ollama"; visible: root.s.online; onClicked: Backend.refreshModels() }
+                AppButton { kind: "cyan"; label: "เปิด Ollama"; visible: !root.s.online; onClicked: Backend.startOllama() }
+            }
+            Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
+
+            // ----- conversation -----
+            Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                ListView {
+                    id: chat
+                    objectName: "chatList"
+                    property bool follow: true      // stay at the end while text arrives
+                    anchors.fill: parent
+                    anchors.margins: 16
+                    clip: true
+                    spacing: 12
+                    cacheBuffer: 2000
+                    model: Backend.messages
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar { id: bar; onPressedChanged: if (!pressed) chat.follow = chat.atYEnd }
+                    onMovementEnded: follow = atYEnd
+                    onContentHeightChanged: if (follow) Qt.callLater(positionViewAtEnd)
+                    onHeightChanged: if (follow) Qt.callLater(positionViewAtEnd)
+                    delegate: Message { width: ListView.view.width - 12 }
+                }
+                Connections { target: Backend.messages; function onModelReset() { chat.follow = true; Qt.callLater(chat.positionViewAtEnd) } }
+                Column {
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width - 60, 460)
+                    spacing: 14
+                    visible: chat.count === 0
+                    Text {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        color: Theme.text
+                        font.pixelSize: 20
+                        text: root.s.workspace ? "อยากให้ช่วยเขียนอะไร" : "เริ่มจากเลือกโฟลเดอร์โปรเจกต์"
+                    }
+                    Text {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        color: Theme.muted
+                        text: "AI ทำงานในเครื่องนี้ผ่าน Ollama อ่านและแก้ไฟล์ได้เฉพาะในโฟลเดอร์ที่เลือก และถามก่อนแก้ไฟล์หรือรันคำสั่ง"
+                    }
+                    AppButton {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        visible: !root.s.workspace
+                        label: "เลือกโฟลเดอร์"
+                        onClicked: folderDialog.open()
+                    }
+                }
+            }
+
+            PlanCard { Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 8 }
+            PermissionCard { Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 8 }
+
+            // ----- question -----
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+                spacing: 8
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.min(Math.max(input.implicitHeight, 44), 180)
+                    background: Rectangle { color: Theme.input; radius: 10; border.color: input.activeFocus ? Theme.accent : Theme.border }
+                    TextArea {
+                        id: input
+                        objectName: "questionInput"
+                        padding: 12
+                        focus: true
+                        enabled: !!root.s.workspace
+                        placeholderText: "พิมพ์งานที่อยากให้ทำ  (Enter ส่ง, Shift+Enter ขึ้นบรรทัดใหม่)"
+                        placeholderTextColor: "#6B7482"
+                        textFormat: TextEdit.PlainText
+                        wrapMode: TextEdit.Wrap
+                        color: Theme.text
+                        selectionColor: Theme.accentHover
+                        font.pixelSize: Theme.boldSize
+                        background: null
+                        Keys.onPressed: function(event) {
+                            if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
+                                event.accepted = true
+                                root.send()
+                            }
+                        }
+                    }
+                }
+                AppButton {
+                    objectName: "sendButton"
+                    Layout.alignment: Qt.AlignBottom
+                    implicitHeight: 44
+                    implicitWidth: 80
+                    kind: root.s.busy ? "danger" : "primary"
+                    label: root.s.busy ? "หยุด" : "ส่ง"
+                    enabled: root.s.busy || (!!root.s.workspace && input.text.trim().length > 0)
+                    onClicked: if (root.s.busy) Backend.stop(); else root.send()
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 18
+                Layout.rightMargin: 18
+                Layout.topMargin: 6
+                Layout.bottomMargin: 10
+                Text { Layout.fillWidth: true; text: root.s.status; textFormat: Text.PlainText; elide: Text.ElideRight
+                       color: root.s.online ? Theme.muted : Theme.warning; font.pixelSize: Theme.smallSize }
+                Text { text: root.s.stats; color: Theme.muted; font.pixelSize: Theme.smallSize }
+            }
+        }
+
+        Editor {
+            id: editor
+            visible: !!root.s.file
+            SplitView.preferredWidth: 480
+            SplitView.minimumWidth: 280
+            onCloseRequested: root.leaveFile(function() { Backend.closeFile() })
+            onReloadRequested: root.leaveFile(function() { Backend.openFile(root.s.file) })
+        }
+    }
+}

@@ -1,0 +1,379 @@
+"""The real QML window without a screen, against the fake Ollama."""
+import http.client
+import json
+import logging
+import os
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QEvent, QObject, QUrl  # noqa: E402
+
+from codex_offline.core.remote import RemoteServer  # noqa: E402
+from codex_offline.core.store import Store  # noqa: E402
+from codex_offline.ui.app import create  # noqa: E402
+from codex_offline.ui.text import safe_markdown, segments  # noqa: E402
+
+from .fake_ollama import FakeOllama, call  # noqa: E402
+
+
+class Problems(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.WARNING)
+        self.found = []
+
+    def emit(self, record):
+        self.found.append(record.getMessage())
+
+
+class Window(unittest.TestCase):
+    # One window for all tests: QML singletons can be registered only once.
+    @classmethod
+    def setUpClass(cls):
+        cls.problems = Problems()
+        logging.getLogger("codex").addHandler(cls.problems)
+        cls.folder = tempfile.TemporaryDirectory()
+        base = Path(cls.folder.name).resolve()
+        cls.project = base / "โปรเจกต์"
+        (cls.project / "src").mkdir(parents=True)
+        cls.fake = FakeOllama()
+        cls.store = Store(base / "data")
+        cls.store.settings["url"] = cls.fake.url
+        cls.store.settings["tts_off"] = ["ollama"]
+        cls.app, cls.engine, cls.backend = create(["test", "--graphics=software"], cls.store)
+        cls.window = cls.engine.rootObjects()[0]
+        cls.backend.refreshModels()
+        cls.wait(lambda: cls.backend.state["online"])
+        cls.backend.pickWorkspace(QUrl.fromLocalFile(str(cls.project)))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.backend.shutdown()
+        cls.window.close()
+        cls.engine.deleteLater()
+        cls.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        cls.fake.close()
+        cls.folder.cleanup()
+
+    @classmethod
+    def wait(cls, ready, seconds=10):
+        end = time.monotonic() + seconds
+        while not ready():
+            if time.monotonic() > end:
+                raise AssertionError("timed out; state: %s" % cls.backend.state)
+            cls.app.processEvents()
+            time.sleep(0.005)
+
+    def setUp(self):
+        said = mock.patch.object(self.backend.voice, "say")     # no noise while testing
+        self.say = said.start()
+        self.addCleanup(said.stop)
+        self.problems.found.clear()
+        (self.project / "a.py").write_bytes(b"x = 1\n")
+        self.backend.closeFile()
+        self.backend.newChat()
+
+    def tearDown(self):
+        self.app.processEvents()
+        self.assertEqual(self.problems.found, [])
+
+    def item(self, name):
+        found = self.window.findChild(QObject, name)
+        self.assertIsNotNone(found, name)
+        return found
+
+    def inside(self, item, name):
+        """Rows of a Repeater are only visual children, so findChild misses them."""
+        if item.objectName() == name:
+            return item
+        return next(filter(None, (self.inside(child, name) for child in item.childItems())), None)
+
+    def ask(self, *replies):
+        self.fake.replies = list(replies)
+        self.item("questionInput").setProperty("text", "ช่วยแก้หน่อย")
+        self.item("sendButton").clicked.emit()
+        self.assertTrue(self.backend.state["busy"])
+
+    def idle(self):
+        self.wait(lambda: not self.backend.state["busy"])
+
+    def roles(self):
+        return [row["role"] for row in self.backend.messages.rows]
+
+    def test_models_without_cloud(self):
+        self.assertEqual(self.backend.state["models"], ["coder:1b", "plain:1b"])
+        self.assertEqual(self.backend.state["model"], "coder:1b")
+
+    def test_change_with_permission_then_undo(self):
+        self.backend.openFile("a.py")
+        self.ask({"text": "ดู", "calls": [call("edit_file", path="a.py", old_text="1", new_text="2")]},
+                 {"text": "เสร็จ\n```python\nx = 2  # new\n```\nจบ"})
+        self.assertEqual(self.item("questionInput").property("text"), "")
+        self.wait(lambda: self.backend.state["permission"])
+        self.assertEqual((self.project / "a.py").read_bytes(), b"x = 1\n")
+        self.assertEqual(self.item("permissionTarget").property("text"), "a.py")
+        self.item("allowButton").clicked.emit()
+        self.idle()
+        self.assertEqual((self.project / "a.py").read_bytes(), b"x = 2\n")
+        self.assertEqual(self.item("editorArea").property("text"), "x = 2\n")
+        self.assertEqual(self.roles(), ["user", "assistant", "tool", "assistant"])
+        self.assertEqual([part["code"] for part in self.backend.messages.rows[-1]["segments"]], [False, True, False])
+        self.backend.undo()
+        self.assertEqual((self.project / "a.py").read_bytes(), b"x = 1\n")
+        self.assertEqual(self.item("editorArea").property("text"), "x = 1\n")
+
+    def test_deny(self):
+        self.ask({"calls": [call("write_file", path="a.py", content="bad")]}, {"text": "ok"})
+        self.wait(lambda: self.backend.state["permission"])
+        self.item("denyButton").clicked.emit()
+        self.idle()
+        self.assertEqual((self.project / "a.py").read_bytes(), b"x = 1\n")
+
+    def test_stop_while_streaming_and_while_asking(self):
+        self.ask({"text": "ครึ่ง", "hang": True})
+        self.wait(lambda: self.roles() == ["user", "assistant"])
+        self.item("sendButton").clicked.emit()      # the same button says Stop now
+        self.idle()
+        self.assertEqual(self.backend.state["status"], "หยุดแล้ว")
+        self.ask({"calls": [call("run_command", command="echo hi")]})
+        self.wait(lambda: self.backend.state["permission"])
+        self.backend.stop()
+        self.idle()
+        self.assertIsNone(self.backend.state["permission"])
+
+    def test_error_is_shown(self):
+        self.ask({"error": "out of memory"})
+        self.idle()
+        self.assertEqual(self.roles(), ["user", "notice"])
+
+    def test_editor_save_and_unsaved_text(self):
+        self.backend.openFile("a.py")
+        area = self.item("editorArea")
+        self.assertFalse(self.backend.state["dirty"])
+        area.setProperty("text", "x = 5\n")
+        self.assertTrue(self.backend.state["dirty"])
+        self.ask({"calls": [call("write_file", path="a.py", content="x = 9\n")]}, {"text": "ok"})
+        self.wait(lambda: self.backend.state["permission"])
+        self.backend.answer(True)
+        self.idle()
+        self.assertEqual(area.property("text"), "x = 5\n")      # my text is still there
+        self.backend.saveFile("x = 5\n")
+        self.assertIn("บันทึกไม่ได้", self.backend.state["file_error"])
+        self.assertEqual((self.project / "a.py").read_bytes(), b"x = 9\n")
+        self.backend.openFile("a.py")
+        self.backend.saveFile("x = 6\n")
+        self.assertEqual((self.project / "a.py").read_bytes(), b"x = 6\n")
+
+    def test_chats_are_saved_and_reopened(self):
+        self.ask({"text": "คำตอบ"})
+        self.idle()
+        saved = self.backend.state["session"]
+        self.backend.newChat()
+        self.assertEqual(self.backend.messages.count, 0)
+        self.backend.openSession(saved)
+        self.assertEqual([row["text"] for row in self.backend.messages.rows], ["ช่วยแก้หน่อย", "คำตอบ"])
+        self.backend.deleteSession(saved)
+        self.assertNotIn(saved, [row["id"] for row in self.backend.sessions.rows])
+
+    def said(self):
+        return [call.args[0] for call in self.say.call_args_list]
+
+    def test_plan_is_saved_and_cleared(self):
+        self.ask({"calls": [call("update_plan", steps=["หนึ่ง", "สอง"], current=2)]}, {"text": "ok"})
+        self.idle()
+        self.assertIn("1/2", self.item("planTitle").property("text"))
+        saved = self.backend.state["session"]
+        self.backend.newChat()
+        self.assertIsNone(self.backend.state["plan"])
+        self.backend.openSession(saved)
+        self.ask({"calls": [call("update_plan", current=3)]}, {"text": "ok"})
+        self.idle()
+        self.assertIn("เสร็จครบ", self.item("planTitle").property("text"))
+        self.ask({"text": "ใหม่"})
+        self.idle()
+        self.assertIsNone(self.backend.state["plan"])
+
+    def test_rules_button(self):
+        try:
+            self.backend.openRules()
+            self.assertEqual((self.backend.state["file"], self.backend.state["rules"]), ("CODEX.md", "CODEX.md"))
+            self.assertIn("กติกา", self.item("editorArea").property("text"))
+            (self.project / "CODEX.md").write_text("mine", encoding="utf-8")
+            self.backend.openRules()
+            self.assertEqual(self.item("editorArea").property("text"), "mine")     # never overwritten
+        finally:
+            (self.project / "CODEX.md").unlink()
+            self.backend.refreshProject()
+
+    def test_automatic_tests(self):
+        (self.project / "test_a.py").write_text("")
+        self.item("projectButton").clicked.emit()
+        self.wait(lambda: self.item("projectPanel").property("opened"))
+        field = self.item("testCommand")
+        self.assertEqual(field.property("text"), "python -m unittest")
+        self.assertFalse(self.backend.state["test_on"])     # only a suggestion
+        field.setProperty("text", "exit 1")
+        switch = self.item("testSwitch")
+        switch.setProperty("checked", True)
+        switch.toggled.emit()
+        self.item("projectPanel").setProperty("visible", False)
+        try:
+            self.assertEqual(Store(self.store.folder).settings["tests"], {str(self.project): {"command": "exit 1", "on": True}})
+            self.ask({"calls": [call("write_file", path="a.py", content="x = 3\n")]}, {"text": "done"}, {"text": "give up"})
+            self.wait(lambda: self.backend.state["permission"])
+            self.backend.answer(True)
+            self.wait(lambda: (self.backend.state["permission"] or {}).get("target") == "exit 1")
+            self.backend.answer(True)
+            self.idle()
+            self.assertIn("เทสต์ยังไม่ผ่าน", self.backend.state["status"])
+            self.assertEqual(self.said()[-1], "work_error")
+        finally:
+            self.backend.setTest("", False)
+            (self.project / "test_a.py").unlink()
+
+    def test_phone(self):
+        act = self.backend._remote_act
+        self.fake.replies = [{"calls": [call("write_file", path="a.py", content="x = 7")]}, {"text": "a < b"}]
+        self.assertTrue(act({"do": "send", "text": "แก้"}))
+        self.wait(lambda: self.backend.state["permission"])
+        number = self.backend._remote_state()["permission"]["id"]
+        self.assertFalse(act({"do": "answer", "id": number - 1, "allowed": True}))     # an older question
+        self.assertFalse(act({"do": "answer", "id": number, "allowed": "yes"}))
+        self.assertIsNotNone(self.backend.state["permission"])
+        self.assertTrue(act({"do": "answer", "id": number, "allowed": True}))
+        self.idle()
+        state = self.backend._remote_state()
+        self.assertEqual(state["rows"][-1]["segments"][0]["body"], "a < b")
+        self.assertEqual((self.project / "a.py").read_bytes(), b"x = 7")
+        self.assertFalse(act({"do": "setRunAsAdmin", "on": True}))
+        self.assertFalse(act({"do": "open", "id": "settings"}))
+        self.assertTrue(act({"do": "new"}))
+        self.assertEqual(self.backend.messages.count, 0)
+
+    def test_phone_switch_and_pairing(self):
+        with mock.patch("codex_offline.ui.backend.RemoteServer",
+                        lambda pairing, state, act: RemoteServer(pairing, state, act, 0, "127.0.0.1")):
+            self.backend.setRemote(True)
+        try:
+            self.item("remoteButton").clicked.emit()
+            self.wait(lambda: self.item("remotePanel").property("opened"))
+            answers = []
+
+            def phone(code, port):
+                connection = http.client.HTTPConnection("127.0.0.1", port, timeout=8)
+                connection.request("POST", "/api/pair", json.dumps({"code": code}), {"Content-Type": "application/json"})
+                token = json.loads(connection.getresponse().read())["token"]
+                connection.request("GET", "/api/state", headers={"X-Token": token})
+                answers.append(json.loads(connection.getresponse().read())["state"]["project"])
+                connection.close()
+            code = self.item("remoteCode").property("text")
+            threading.Thread(target=phone, args=(code, self.backend._remote.port), daemon=True).start()
+            self.wait(lambda: answers and self.backend.state["remote_phones"] == 1)
+            self.assertEqual(answers, ["โปรเจกต์"])
+            self.assertEqual(len(Store(self.store.folder).settings["remote_phones"]), 1)
+            self.item("remotePanel").setProperty("visible", False)
+            self.assertFalse(self.backend.pairing.open)
+            self.backend.forgetPhones()
+            self.wait(lambda: self.backend.state["remote_phones"] == 0)
+        finally:
+            self.backend.setRemote(False)
+        self.assertEqual((self.backend.state["remote_on"], self.backend.state["remote_urls"]), (False, []))
+
+    def test_spoken_notices(self):
+        self.ask({"calls": [call("run_command", command="echo hi")]}, {"text": "ok"})
+        self.wait(lambda: self.backend.state["permission"])
+        self.backend.answer(False)
+        self.idle()
+        self.assertEqual(self.said(), ["ask_command", "work_done"])
+        self.ask({"error": "out of memory"})
+        self.idle()
+        self.ask({"text": "x", "hang": True})
+        self.backend.stop()
+        self.idle()
+        self.assertEqual(self.said()[2:], ["work_error"])
+
+    def test_notice_when_ollama_goes_and_returns(self):
+        url = self.store.settings["url"]
+        self.store.settings["url"] = "http://127.0.0.1:9"
+        try:
+            self.backend.refreshModels()
+            self.wait(lambda: not self.backend.state["online"])
+        finally:
+            self.store.settings["url"] = url
+        self.backend.refreshModels()
+        self.wait(lambda: self.backend.state["online"])
+        self.assertEqual(self.said(), ["ollama_lost", "ollama_ready"])
+
+    def test_tts_switches(self):
+        state = lambda: (self.backend.state["tts_on"], self.backend.state["tts_mic"])
+        self.backend.setTts("", True, False)
+        self.assertEqual(state(), (["ask", "work", "ollama", "app"], []))
+        self.assertIn("4/4", self.item("ttsButton").property("label"))
+        self.item("ttsButton").clicked.emit()
+        self.wait(lambda: self.item("ttsPanel").property("opened"))
+        switch = self.inside(self.item("ttsPanel").property("contentItem"), "tts_work")
+        switch.setProperty("checked", False)
+        switch.toggled.emit()
+        with mock.patch("codex_offline.ui.backend.find_cable", return_value=None):
+            self.backend.setTts("ask", True, True)
+        self.assertEqual(state(), (["ask", "ollama", "app"], ["ask"]))
+        self.assertIn("VB-CABLE", self.backend.state["tts_note"])
+        saved = Store(self.store.folder).settings
+        self.assertEqual((saved["tts_off"], saved["tts_mic"]), (["work"], ["ask"]))
+        self.backend.setTts("", False, True)
+        self.assertEqual(state()[1], [])
+        self.item("ttsPanel").setProperty("visible", False)
+
+    def test_admin_switch(self):
+        switch = self.item("adminSwitch")
+
+        def toggle(on, allowed=True):
+            with mock.patch("codex_offline.ui.backend.start_as_admin", return_value=allowed) as start, \
+                    mock.patch("codex_offline.ui.backend.QGuiApplication.quit") as leave:
+                switch.setProperty("checked", on)
+                switch.toggled.emit()
+            return start.call_count, leave.call_count, self.store.settings["run_as_admin"], switch.property("checked")
+
+        self.backend._update(is_admin=False)
+        self.assertEqual(toggle(True, allowed=False), (1, 0, False, False))
+        self.assertIn("ไม่ได้รับสิทธิ์", self.backend.state["status"])
+        self.assertEqual(toggle(True)[:3], (1, 1, True))
+        self.backend._update(is_admin=True)
+        self.assertIn("(Admin)", self.window.title())
+        self.assertEqual(toggle(True), (0, 0, True, True))
+        self.assertEqual(toggle(False), (0, 0, False, False))
+        self.backend._update(is_admin=False)
+
+    def test_folders_open_and_close(self):
+        (self.project / "src" / "b.py").write_text("")
+        self.backend.toggleFolder("src")
+        self.assertIn("src/b.py", [row["path"] for row in self.backend.files.rows])
+        self.backend.toggleFolder("src")
+        self.assertNotIn("src/b.py", [row["path"] for row in self.backend.files.rows])
+
+    def test_qml_has_no_network(self):
+        from PySide6.QtNetwork import QNetworkReply, QNetworkRequest
+        manager = self.engine.offline_network.create(self.app)
+        reply = manager.get(QNetworkRequest(QUrl("http://example.com/")))
+        self.wait(reply.isFinished)
+        self.assertEqual(reply.error(), QNetworkReply.NetworkError.ProxyConnectionRefusedError)
+
+
+class Text(unittest.TestCase):
+    def test_segments(self):
+        parts = segments("a\n```py\nx = '```'\n```\n\nb\n~~~\nopen")
+        self.assertEqual([(p["code"], p["lang"], p["body"]) for p in parts],
+                         [(False, "", "a"), (True, "py", "x = '```'"), (False, "", "b"), (True, "", "open")])
+
+    def test_markdown_loads_nothing(self):
+        self.assertEqual(safe_markdown("![x](http://a/b.png) <img src='http://a'> `a < b`"),
+                         "[x](http://a/b.png) &lt;img src='http://a'> `a < b`")
+
+
+if __name__ == "__main__":
+    unittest.main()
