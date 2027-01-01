@@ -7,7 +7,7 @@
 **ผู้ช่วยเขียนโค้ดภาษาไทยที่ทำงานในเครื่องคุณเอง**<br>
 ไม่ต้องสมัคร ไม่ต้องมี API key ใช้ได้แม้ไม่มีเน็ต
 
-[![รุ่นล่าสุด](https://img.shields.io/github/v/release/TDitbam/Codex-AI-offline?label=%E0%B8%A3%E0%B8%B8%E0%B9%88%E0%B8%99&color=3B82F6)](https://github.com/TDitbam/Codex-AI-offline/releases)
+[![รุ่นล่าสุด](https://img.shields.io/github/v/release/TDitbam/Codex-AI-offline?label=version&color=3B82F6)](https://github.com/TDitbam/Codex-AI-offline/releases)
 ![Windows](https://img.shields.io/badge/Windows-64--bit-1595B6)
 ![Ollama](https://img.shields.io/badge/AI-Ollama-22A06B)
 
@@ -45,7 +45,7 @@ ollama pull qwen3.5:4b
 
 ### เขียนโค้ด
 
-| | |
+| ความสามารถ | รายละเอียด |
 |---|---|
 | **แก้โค้ดให้** | อ่าน ค้นหา สร้าง และแก้ไฟล์ แสดงส่วนที่จะแก้ก่อนทุกครั้ง และย้อนกลับได้ |
 | **รันเทสต์แล้วแก้ซ้ำ** | ตั้งคำสั่งเทสต์ไว้ ถ้าไม่ผ่าน AI จะแก้แล้วรันใหม่ไม่เกิน 3 ครั้ง |
@@ -56,7 +56,7 @@ ollama pull qwen3.5:4b
 
 ### มากกว่าเขียนโค้ด
 
-| | |
+| ความสามารถ | รายละเอียด |
 |---|---|
 | **แชททั่วไป** | ถาม แปลภาษา หรือคิดงาน โดย AI มองไม่เห็นไฟล์ของคุณ |
 | **สร้างรูป** | บอกเป็นภาษาไทยได้ ทำในเครื่อง (โหลดโมเดลครั้งเดียวราว 6.5 GB) |
