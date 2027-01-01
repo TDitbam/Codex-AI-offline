@@ -27,6 +27,9 @@ Remove-Item -LiteralPath $test -Recurse -Force
 if ($SkipInstaller) { Write-Host "Done: $exe"; exit 0 }
 
 Write-Host '[3/3] Building the installer...'
+foreach ($extra in 'image', 'vbcable') {
+    if (-not (Test-Path -LiteralPath "$root\third_party\$extra")) { Write-Warning "The installer will not offer $extra. Run tools\fetch_third_party.py first." }
+}
 $iscc = @("$root\.tools\Inno Setup 6\ISCC.exe", "$base\.tools\Inno Setup 6\ISCC.exe",
     "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
     Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1

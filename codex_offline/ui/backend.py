@@ -11,33 +11,42 @@ import subprocess
 import sys
 import threading
 from collections import deque
+from pathlib import Path
 
-from PySide6.QtCore import Property, QObject, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QObject, QStandardPaths, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QImage
 
 from .. import __version__
-from ..core.agent import Agent
+from ..core.agent import Agent, tool_of
+from ..core.complete import complete
 from ..core.elevation import is_admin, start_as_admin
 from ..core.ollama import CancelToken, Cancelled, OllamaClient, OllamaError, OllamaUnavailable
 from ..core.process import NO_WINDOW, popen
-from ..core.project import create_rules, rules_file, suggest_test
+from ..core.mcp import Servers, create_config
+from ..core.project import create_rules, hook_command, rules_file, suggest_test
+from ..core.semantic import Index
 from ..core.remote import PORT, Pairing, RemoteServer, own_addresses
+from ..core.speech import Reader, has_thai
 from ..core.store import Store, new_session
 from ..core.voice import SYSTEMS, Voice, find_cable
-from ..core import commands, worklog
+from ..core import commands, images, worklog
 from ..core.workspace import ToolError, Workspace
 from .models import RowsModel
 from .text import Highlighter, segments
 
 log = logging.getLogger("codex")
+FIND_CODE = tool_of("find_code", "Find code by what it does, in the whole project. Good when you do not know the exact words; search_text is for exact words.", ["query"],
+                    query=("string", "What the code does, in a few English words"))
 CONTEXT_SIZES = (8192, 16384, 32768, 65536, 131072)
 PREFERRED_MODELS = ("qwen3.5:4b",)
+THAI_VOICE = "เครื่องนี้ยังไม่มีเสียงไทย จึงอ่านได้แค่ภาษาอังกฤษ"
 OFFLINE = "ติดต่อ Ollama ไม่ได้ กด \"เปิด Ollama\" หรือเปิดโปรแกรม Ollama เอง"
 
 
 class Backend(QObject):
     stateChanged = Signal()
     editorLoaded = Signal(str)      # new text for the editor
+    codeSuggested = Signal(str)     # what could be typed at the cursor
     _wake = Signal()
 
     def __init__(self, store=None, parent=None):
@@ -54,6 +63,9 @@ class Backend(QObject):
         self._expanded = set()
         settings = self.store.settings
         self.voice = Voice(lambda system: system not in settings["tts_off"], lambda system: system in settings["tts_mic"])
+        self.reader, self._download = Reader(), None
+        self.mcp, self._embedder = Servers(self.store.folder / "mcp.json"), ""
+        self._completing, self._complete_number = None, 0
         self._reached = None    # was Ollama there at the last look?
         self._state = {
             "version": __version__, "busy": False, "status": "", "stats": "", "online": False, "models": [],
@@ -66,12 +78,22 @@ class Backend(QObject):
             "plan": None, "rules": "", "test_command": "", "test_on": False, "test_suggestion": "",
             "log_on": False, "log_file": "",
             "remote_on": False, "remote_urls": [], "remote_note": "", "remote_code": "", "remote_phones": 0,
+            "talk": False, "project_name": "", "read_aloud": settings["read_aloud"], "read_note": "",
+            "autocomplete": settings["autocomplete"], "fill_model": "", "embedder": "", "mcp": settings["mcp"], "mcp_note": "",
+            "hook_edit": "", "hook_done": "",
+            "draw": "engine", "draw_percent": 0, "draw_note": "", "draw_size": "%.1f" % (images.TOTAL / 1e9),
         }
         self._remote, self._asked = None, 0
         self.pairing = Pairing([phone for phone in settings["remote_phones"] if isinstance(phone, str)],
                                lambda: self._post("phones"))
         self._show_phones()
+        self.refreshDraw()
+        self._show_reading()
         if settings["workspace"]:
+            self._update(project_name=Path(settings["workspace"]).name)
+        if settings["talk"]:
+            self.openTalk()
+        elif settings["workspace"]:
             self._open_workspace(settings["workspace"])
 
     # ----- state -----
@@ -130,6 +152,8 @@ class Backend(QObject):
 
     @Slot()
     def refreshModels(self):
+        client = OllamaClient(self.store.settings["url"])
+
         def done(models, error):
             before, self._reached = self._reached, error is None
             if error is not None:
@@ -140,6 +164,7 @@ class Backend(QObject):
             if before is False:
                 self.voice.say("ollama_ready")
             self._models = models
+            self._update(embedder=client.embedder, fill_model=next((model["name"] for model in models if model["insert"]), ""))
             names = [model["name"] for model in models]
             current = self._state["model"]
             if names and current not in names:
@@ -148,7 +173,7 @@ class Backend(QObject):
             self._update(online=True, models=names, can_think=self._ability("thinking"), can_see=self._ability("vision"),
                          status="" if names else "Ollama ยังไม่มีโมเดล ต้องโหลดไว้ก่อน เช่น ollama pull qwen3.5:4b")
 
-        self._background(lambda: OllamaClient(self.store.settings["url"]).models(), done)
+        self._background(client.models, done)
 
     def _ability(self, name):
         return any(m["name"] == self._state["model"] and m[name] for m in self._models)
@@ -172,7 +197,7 @@ class Backend(QObject):
     def setSetting(self, key, value):
         if key == "num_ctx":
             value = int(value)
-        elif key in ("think", "auto_edit", "plan_only"):
+        elif key in ("think", "auto_edit", "plan_only", "autocomplete", "mcp"):
             value = bool(value)
         elif key != "model" or not value:
             return
@@ -180,6 +205,9 @@ class Backend(QObject):
         self._update(**{key: value})
         if key == "model":
             self._update(can_think=self._ability("thinking"), can_see=self._ability("vision"))
+        elif key == "mcp" and not value and not self._state["busy"]:
+            self.mcp.close()
+            self._update(mcp_note="")
 
     @Slot(bool)
     def setRunAsAdmin(self, wanted):
@@ -219,6 +247,115 @@ class Backend(QObject):
         self._update(tts_on=self._tts_on(), tts_mic=self.store.settings["tts_mic"],
                      tts_note="ไม่พบ VB-CABLE (CABLE Input) ในเครื่องนี้ จะได้ยินแค่ออกลำโพง" if missing else "")
 
+    # ----- reading answers aloud -----
+
+    def _show_reading(self):
+        on = self.store.settings["read_aloud"]
+        self._update(read_aloud=on, read_note=THAI_VOICE if on and not has_thai() else "")
+
+    @Slot(bool)
+    def setReadAloud(self, on):
+        self.store.set("read_aloud", on)
+        if not on:
+            self.reader.stop()
+        self._show_reading()
+
+    @Slot()
+    def addThaiVoice(self):
+        """Windows installs voices itself; we only open the right page."""
+        try:
+            os.startfile("ms-settings:speech")
+        except OSError as error:
+            self._update(read_note="เปิดการตั้งค่า Windows ไม่ได้: %s" % error)
+
+    def _read_answer(self):
+        """Read the newest answer if the user wants that; False when there is nothing to read."""
+        rows = self._messages.rows
+        start = max((i for i, row in enumerate(rows) if row["role"] == "user"), default=0)
+        text = next((row["text"] for row in reversed(rows[start:]) if row["role"] == "assistant" and row["text"].strip()), "")
+        if not self.store.settings["read_aloud"] or not text:
+            return False
+        self._show_reading()    # a voice may have been added since
+        self.reader.say(text)
+        return True
+
+    # ----- making pictures -----
+
+    @staticmethod
+    def picture_folder():
+        return Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)) / "Codex AI Offline"
+
+    @Slot()
+    def refreshDraw(self):
+        if self._download is None:
+            self._update(draw="engine" if images.engine() is None else "model" if images.missing(images.model_folder()) else "ready")
+
+    @Slot()
+    def downloadImages(self):
+        if self._download is not None or self._state["draw"] != "model":
+            return
+        cancel = self._download = CancelToken()
+        self._update(draw="loading", draw_percent=0, draw_note="")
+
+        def done(_result, error):
+            self._download = None
+            note = "" if error is None or isinstance(error, Cancelled) else str(error)
+            self._update(draw_note=note)
+            self.refreshDraw()
+        self._background(lambda: images.download(images.model_folder(), lambda percent: self._post("percent", percent), cancel), done)
+
+    def _on_percent(self, percent):
+        self._update(draw_percent=percent)
+
+    @Slot()
+    def stopDownload(self):
+        if self._download is not None:
+            self._download.set()
+
+    def _draw(self, client, model, prompt, shape, cancel):
+        """Worker thread: make one picture."""
+        self._post("doing", "กำลังเตรียมสร้างรูป...")
+        try:
+            client.unload(model)    # both do not fit into the memory of most graphics cards
+        except OllamaError as error:
+            log.info("Could not unload the model: %s", error)
+        target = images.new_name(self.picture_folder())
+        images.draw(prompt, shape, target, cancel, lambda step: self._post("doing", "กำลังสร้างรูป %d/%d" % (step, images.STEPS)))
+        self._post("doing", "กำลังคิด...")
+        return target
+
+    def _on_doing(self, text):
+        if self._state["busy"]:
+            self._update(status=text)
+
+    def _on_picture(self, row):
+        self._add_row("picture", **row)
+
+    @Slot(str)
+    def openPicture(self, path):
+        """Show one of our pictures, or the folder for ""."""
+        target = Path(path) if path else self.picture_folder()
+        if path and not (self._is_picture(path) and target.is_file()):
+            return
+        try:
+            if not path:
+                target.mkdir(parents=True, exist_ok=True)
+            os.startfile(target)
+        except OSError as error:
+            self._update(status="เปิดรูปไม่ได้: %s" % error)
+
+    def _is_picture(self, path):
+        return any(row["role"] == "picture" and row["detail"] == path for row in self._messages.rows)
+
+    def _remote_picture(self, name):
+        """Only pictures of the chat on the screen."""
+        path = self._in_gui(lambda: next((row["detail"] for row in self._messages.rows
+                                          if row["role"] == "picture" and Path(row["detail"]).name == name), ""))
+        try:
+            return Path(path).read_bytes() if path else None
+        except OSError:
+            return None
+
     # ----- phone in the home network -----
 
     def _show_phones(self):
@@ -234,7 +371,8 @@ class Backend(QObject):
         if on and self._remote is None:
             try:
                 self._remote = RemoteServer(self.pairing, lambda: self._in_gui(self._remote_state),
-                                            lambda data: self._in_gui(lambda: self._remote_act(data)))
+                                            lambda data: self._in_gui(lambda: self._remote_act(data)),
+                                            self._remote_picture)
             except OSError as error:
                 log.warning("Remote could not start: %s", error)
                 self._update(remote_note="เปิดไม่ได้ พอร์ต %d อาจถูกโปรแกรมอื่นใช้อยู่ หรือเปิดโปรแกรมนี้ซ้อนกันสองหน้าต่าง" % PORT)
@@ -281,7 +419,8 @@ class Backend(QObject):
             "admin": state["is_admin"], "plan": state["plan"], "permission": state["permission"], "session": state["session"],
             "chats": [{"id": row["id"], "title": row["title"]} for row in self._sessions.rows[:30]],
             "answers": sum(row["role"] in ("assistant", "notice") for row in rows),
-            "rows": [{"role": row["role"], "text": "" if row["role"] == "assistant" else row["text"], "ok": row["ok"],
+            "rows": [{"role": "picture", "text": row["text"], "picture": Path(row["detail"]).name} if row["role"] == "picture" else
+                     {"role": row["role"], "text": "" if row["role"] == "assistant" else row["text"], "ok": row["ok"],
                       "detail": row["detail"][:4000],
                       # The page shows plain text, so the protection for Markdown is taken off again.
                       "segments": [part if part["code"] else {**part, "body": part["body"].replace("&lt;", "<")}
@@ -316,18 +455,39 @@ class Backend(QObject):
         if not self._state["busy"]:
             self._open_workspace(url.toLocalFile())
 
-    def _open_workspace(self, path):
+    @Slot()
+    def openTalk(self):
+        """A chat about anything. It has an empty folder of its own, so the AI sees no project."""
+        if not self._state["busy"]:
+            folder = self.store.folder / "chat"
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+            except OSError as error:
+                self._update(status=str(error))
+                return
+            self._open_workspace(folder, True)
+
+    @Slot()
+    def openProject(self):
+        """Back from the general chat to the last project."""
+        if not self._state["busy"] and self.store.settings["workspace"]:
+            self._open_workspace(self.store.settings["workspace"])
+
+    def _open_workspace(self, path, talk=False):
         try:
             self.workspace = Workspace(path)
         except (ToolError, OSError) as error:
             self._update(status=str(error))
             return
         root = str(self.workspace.root)
-        self.store.set("workspace", root)
+        self.store.set("talk", talk)
+        if not talk:
+            self.store.set("workspace", root)
+            self._update(project_name=self.workspace.root.name or root)
         self._expanded.clear()
         self._loaded = None
         self.editorLoaded.emit("")
-        self._update(workspace=root, workspace_name=self.workspace.root.name or root, file="", file_error="",
+        self._update(workspace=root, workspace_name="แชททั่วไป" if talk else self.workspace.root.name or root, talk=talk, file="", file_error="",
                      dirty=False, can_undo=False, undo_count=0, images=[], status="")
         self.refreshFiles()
         self.refreshProject()
@@ -336,7 +496,12 @@ class Backend(QObject):
     @Slot()
     def refreshProject(self):
         """Rules file and tests of this project."""
-        if self.workspace is not None:
+        if self.workspace is not None and self._state["talk"]:
+            self._update(rules="", test_command="", test_on=False, test_suggestion="", log_on=False, log_file="")
+        elif self.workspace is not None:
+            hooks = self.store.settings["hooks"].get(str(self.workspace.root))
+            hooks = hooks if isinstance(hooks, dict) else {}
+            self._update(hook_edit=str(hooks.get("edit") or ""), hook_done=str(hooks.get("done") or ""))
             tests = self.store.settings["tests"].get(str(self.workspace.root))
             tests = tests if isinstance(tests, dict) else {}
             self._update(rules=rules_file(self.workspace), test_command=str(tests.get("command") or ""),
@@ -377,6 +542,22 @@ class Backend(QObject):
             self._update(log_file=path)
             if path == self._state["file"]:
                 self._file_changed(path)
+
+    @Slot()
+    def openMcp(self):
+        try:
+            create_config(self.mcp.path)
+            os.startfile(self.mcp.path)
+        except OSError as error:
+            self._update(mcp_note="เปิด mcp.json ไม่ได้: %s" % error)
+
+    @Slot(str, str)
+    def setHooks(self, edit, done):
+        """Commands of the user that run by themselves: after each change, and when a task ends."""
+        if self.workspace is not None and not self._state["busy"]:
+            entry = {"edit": edit.strip(), "done": done.strip()}
+            self.store.set("hooks", {**self.store.settings["hooks"], str(self.workspace.root): entry})
+            self._update(hook_edit=entry["edit"], hook_done=entry["done"])
 
     @Slot(str, bool)
     def setTest(self, command, on):
@@ -419,7 +600,7 @@ class Backend(QObject):
                 if is_folder and path in self._expanded:
                     add(path, depth + 1)
 
-        if self.workspace is not None:
+        if self.workspace is not None and not self._state["talk"]:
             add("", 0)
         self._files.set_rows(rows)
 
@@ -453,6 +634,35 @@ class Backend(QObject):
     @Slot(str)
     def editorChanged(self, text):
         self._update(dirty=self._loaded is not None and text != self._loaded.text)
+
+    @Slot(str, int)
+    def completeCode(self, text, cursor):
+        """Ask for the code at the cursor; codeSuggested brings it."""
+        self.stopCompleting()
+        state = self._state
+        if state["busy"] or not state["online"] or not state["model"] or self._loaded is None:
+            return
+        cancel, number, name = CancelToken(), self._complete_number, state["file"]
+        self._completing = cancel
+        fills = state["fill_model"]
+        think = False if self._ability("thinking") and not fills else None
+        client = OllamaClient(self.store.settings["url"])
+
+        def done(found, error):
+            if number == self._complete_number:
+                self._completing = None
+                if found and self._state["file"] == name:
+                    self.codeSuggested.emit(found)
+        # QML counts UTF-16 units, Python characters.
+        cursor = len(text.encode("utf-16-le")[:cursor * 2].decode("utf-16-le", "ignore"))
+        self._background(lambda: complete(client, fills or state["model"], bool(fills), think, state["num_ctx"], name, text, cursor, cancel), done)
+
+    @Slot()
+    def stopCompleting(self):
+        self._complete_number += 1
+        if self._completing is not None:
+            self._completing.set()
+            self._completing = None
 
     @Slot(str)
     def saveFile(self, text):
@@ -520,6 +730,7 @@ class Backend(QObject):
     # ----- chats -----
 
     def _show_session(self, session):
+        self.reader.stop()
         self.session = session
         self._messages.set_rows([self._row(**row) for row in session["rows"]])
         plan = session.get("plan")
@@ -581,7 +792,7 @@ class Backend(QObject):
 
     @Slot(str, result="QVariantList")
     def suggest(self, text):
-        return commands.suggest(self.workspace, text) if self.workspace is not None and text[-1:].strip() else []
+        return commands.suggest(self.workspace, text, self._state["talk"]) if self.workspace is not None and text[-1:].strip() else []
 
     @Slot(result=bool)
     def pasteImage(self):
@@ -630,28 +841,34 @@ class Backend(QObject):
     def send(self, question):
         question = question.strip()
         state = self._state
-        images = state["images"]
-        if not (question or images) or state["busy"] or self.workspace is None:
+        attached = state["images"]
+        if not (question or attached) or state["busy"] or self.workspace is None:
             return False
         try:
-            request = commands.expand(self.workspace, question, state["num_ctx"])   # about a third of the context
+            request = commands.expand(self.workspace, question, state["num_ctx"], state["talk"])   # about a third of the context
         except (ToolError, OSError) as error:
             self._update(status=str(error))
             return False
         if request.kind == "help":
-            self._add_row("notice", text=commands.help_text(self.workspace))
+            self._add_row("notice", text=commands.help_text(self.workspace, state["talk"]))
             return True
         if not state["online"] or not state["model"]:
             self._update(status=OFFLINE)
             return False
-        if images and not state["can_see"]:
+        if request.draw and (state["draw"] != "ready" or not self._ability("tools")):
+            self._update(status="โมเดลนี้ใช้เครื่องมือไม่ได้ จึงสั่งสร้างรูปไม่ได้" if state["draw"] == "ready" else
+                         "ยังสร้างรูปไม่ได้ กดปุ่ม \"สร้างรูป\" ด้านบนก่อน")
+            return False
+        if attached and not state["can_see"]:
             self._update(status="โมเดลนี้ดูรูปไม่ได้ เลือกโมเดลที่รองรับรูปก่อน หรือเอารูปออก")
             return False
         plan = self.session["plan"]
         if plan and plan["current"] > len(plan["steps"]):  # finished: a new task starts
             plan = self.session["plan"] = None
             self._update(plan=None)
-        self._add_row("user", text=(question + "\n[แนบรูป %d รูป]" % len(images)).strip() if images else question)
+        self._add_row("user", text=(question + "\n[แนบรูป %d รูป]" % len(attached)).strip() if attached else question)
+        self.reader.stop()
+        self.stopCompleting()
         self._update(images=[])
         self._log_this = request.kind == "ask"
         self.workspace.begin_task()
@@ -663,24 +880,40 @@ class Backend(QObject):
             if not isinstance(recall, dict):
                 recall = self.session["recall"] = worklog.recall(self.workspace, state["num_ctx"] // 2)
         if request.kind == "ask":
-            history.append({"role": "user", "content": request.prompt or "(ดูรูปที่แนบ)", **({"image_files": images} if images else {})})
+            history.append({"role": "user", "content": request.prompt or "(ดูรูปที่แนบ)", **({"image_files": attached} if attached else {})})
         self._cancel = cancel = CancelToken()
         tools = self._ability("tools")
         think = state["think"] if self._ability("thinking") else None
-        agent = Agent(OllamaClient(self.store.settings["url"]), self.workspace, self._post,
+        client, model = OllamaClient(self.store.settings["url"]), state["model"]
+        can_draw = state["draw"] == "ready" and (state["talk"] or request.draw)
+        agent = Agent(client, self.workspace, self._post,
                       lambda request: self._ask(request, cancel),
                       plan, state["test_command"] if state["test_on"] else "", recall,
-                      request.plan_only or state["plan_only"], self.session.get("summary") or "", state["can_see"])
+                      request.plan_only or state["plan_only"], self.session.get("summary") or "", state["can_see"], state["talk"],
+                      (lambda prompt, shape, cancel: self._draw(client, model, prompt, shape, cancel)) if can_draw else None)
+
+        changed, project = [], tools and not state["talk"] and request.kind == "ask"
+
+        def after_edit(path, cancel):
+            changed.append(path)
+            return self.workspace.run_command(hook_command(state["hook_edit"], path), cancel, 60) if state["hook_edit"] else None
+        agent.after_edit = after_edit
 
         def work():
             status = ""
             try:
+                if project:
+                    agent.add_tools(self._more_tools(client, cancel))
                 if request.kind == "compact":
                     if history:
                         agent.compact(history, len(history), state["model"], state["num_ctx"], cancel, think)
                     self._post("notice", "ย่อบทสนทนาแล้ว AI ยังจำสาระสำคัญได้" if agent.summary else "ยังไม่มีอะไรให้ย่อ")
                 else:
                     status = agent.run(history, state["model"], state["num_ctx"], cancel, think, tools, state["auto_edit"], state["file"])
+                    if changed and state["hook_done"]:
+                        code, output = self.workspace.run_command(hook_command(state["hook_done"]), cancel, 300)
+                        self._post("tool", {"text": "คำสั่งเมื่องานเสร็จ  " + state["hook_done"], "ok": code == 0,
+                                            "detail": "exit code %s\n%s" % (code, output)})
             except Cancelled:
                 status = "หยุดแล้ว"
             except OllamaUnavailable:
@@ -692,12 +925,37 @@ class Backend(QObject):
                 status = "ผิดพลาด: %s" % error
             self._post("finished", status)
 
-        self._update(busy=True, stats="", status="กำลังคิด..." if tools else
+        self._update(busy=True, stats="", status="กำลังคิด..." if tools or state["talk"] else
                      "กำลังคิด... (โมเดลนี้ใช้เครื่องมือไม่ได้ จึงอ่านหรือแก้ไฟล์ให้ไม่ได้)")
         self._save()
         self._worker = threading.Thread(target=work, daemon=True)
         self._worker.start()
         return True
+
+    def _more_tools(self, client, cancel):
+        """Worker thread: search by meaning and the tools of MCP servers, as far as there are any."""
+        state, result = self._state, []
+        if state["embedder"]:
+            index = Index(self.workspace, client, state["embedder"], self.store.folder / "index", lambda text: self._post("doing", text))
+            result.append((FIND_CODE, lambda args, cancel: index.search(str(args.get("query") or ""), cancel), True, ""))
+        if state["mcp"]:
+            self._post("doing", "กำลังเปิด MCP...")
+            try:
+                problems = self.mcp.start(self.workspace.root, cancel)
+            except ToolError as error:
+                problems = [str(error)]
+            for problem in problems:
+                self._post("notice", problem)
+            tools = self.mcp.tools()
+            self._post("mcp", "ใช้ได้ %d เครื่องมือ จาก %d เซิร์ฟเวอร์" % (len(tools), len(self.mcp.servers)))
+            for definition, server, name in tools:
+                result.append((definition, lambda args, cancel, server=server, name=name: server.call(name, args, cancel), False,
+                               "ใช้เครื่องมือ %s ของ MCP %s" % (name, server.name)))
+            self._post("doing", "กำลังคิด...")
+        return result
+
+    def _on_mcp(self, note):
+        self._update(mcp_note=note)
 
     def _ask(self, request, cancel):
         """Worker thread: show the question and wait for the answer."""
@@ -715,7 +973,7 @@ class Backend(QObject):
             self._asked += 1
             self._update(permission={"id": self._asked, **{key: request[key] for key in ("kind", "title", "target", "diff")}},
                          status="รอคุณอนุญาต")
-            self.voice.say("ask_command" if request["kind"] == "command" else "ask_edit")
+            self.voice.say("ask_edit" if request["kind"] == "edit" else "ask_command")
 
     @Slot(bool)
     def answer(self, allowed):
@@ -775,7 +1033,8 @@ class Backend(QObject):
         if status and status != "หยุดแล้ว":
             self._add_row("notice", text=status)
         if status != "หยุดแล้ว":  # the user who pressed Stop knows
-            self.voice.say("work_error" if status else "work_done")
+            if not self._read_answer() or status:
+                self.voice.say("work_error" if status else "work_done")
         if self._state["log_on"] and self._log_this:
             self._write_log(status)
         self._update(busy=False, permission=None, status=status)
@@ -785,10 +1044,14 @@ class Backend(QObject):
 
     def shutdown(self):
         """Stop the worker and keep the conversation."""
+        self.reader.stop()
+        self.stopDownload()
+        self.stopCompleting()
         if self._remote is not None:
             self._remote.close()
         if self._state["busy"]:
             self.stop()
             self._worker.join(5)
             self._drain()
+        self.mcp.close()
         self.voice.close()

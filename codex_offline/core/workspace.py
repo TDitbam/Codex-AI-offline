@@ -273,6 +273,15 @@ class Workspace:
         change.task = self._task
         self._undo.append(change)
 
+    def changed_after(self, change):
+        """Did a command change the file just saved? Then undo must know the new content."""
+        try:
+            now = self.resolve(change.path).read_bytes()
+        except (ToolError, OSError):
+            return False
+        before, change.after = change.after, now
+        return now != before
+
     def begin_task(self):
         self._task += 1
 

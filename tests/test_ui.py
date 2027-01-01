@@ -257,7 +257,7 @@ class Window(unittest.TestCase):
 
     def test_phone_switch_and_pairing(self):
         with mock.patch("codex_offline.ui.backend.RemoteServer",
-                        lambda pairing, state, act: RemoteServer(pairing, state, act, 0, "127.0.0.1")):
+                        lambda pairing, state, act, picture: RemoteServer(pairing, state, act, picture, 0, "127.0.0.1")):
             self.backend.setRemote(True)
         try:
             self.item("remoteButton").clicked.emit()
@@ -331,6 +331,77 @@ class Window(unittest.TestCase):
         self.ask({"text": "ต่อ"})
         self.idle()
         self.assertIn("สรุปสั้น", self.fake.requests[-1]["messages"][0]["content"])
+
+    def test_general_chat_makes_a_picture(self):
+        from PySide6.QtGui import QImage
+
+        from codex_offline.core import images
+
+        def draw(prompt, shape, target, cancel, show):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            picture = QImage(64, 32, QImage.Format.Format_RGB32)
+            picture.fill(0xFF0000)
+            self.assertTrue(picture.save(str(target)))
+        pictures = self.project.parent / "รูป #1"
+        with mock.patch.object(images, "draw", draw), mock.patch.object(self.backend, "picture_folder", lambda: pictures), \
+                mock.patch.object(self.backend.reader, "say") as read:
+            self.backend.openTalk()
+            try:
+                self.assertEqual((self.backend.state["talk"], self.backend.state["log_on"], self.backend.files.rows), (True, False, []))
+                self.backend._update(draw="model")
+                self.assertFalse(self.backend.send("/image แมว"))
+                self.assertFalse(self.backend.send("/review"))
+                self.backend._update(draw="ready")
+                self.backend.setReadAloud(True)
+                self.ask({"calls": [call("create_image", prompt="a cat")]}, {"text": "แมวครับ"})
+                self.idle()
+                self.assertEqual(self.roles(), ["user", "picture", "assistant"])
+                read.assert_called_once_with("แมวครับ")
+                self.wait(lambda: (item := self.inside(self.window.contentItem(), "picture")) is not None and item.property("paintedWidth") > 0)
+                name = Path(self.backend.messages.rows[1]["detail"]).name
+                self.assertEqual(self.backend._remote_state()["rows"][1]["picture"], name)
+                self.assertIsNotNone(next(r for r in self.fake.requests if r.get("keep_alive") == 0))
+            finally:
+                self.backend.setReadAloud(False)
+                self.backend.openProject()
+        self.assertEqual((self.backend.state["talk"], self.backend.state["workspace"]), (False, str(self.project)))
+
+    def test_code_completion(self):
+        self.backend.openFile("a.py")
+        area, found = self.item("editorArea"), []
+        self.backend.codeSuggested.connect(found.append)
+        self.fake.replies = [{"text": "```py\nx = 1 + 2\n```"}]
+        self.backend.completeCode("x = 1", 5)
+        self.wait(lambda: found)
+        self.assertEqual(found, [" + 2"])
+        self.fake.replies = [{"text": "late"}]
+        self.backend.completeCode(area.property("text"), 0)
+        self.backend.stopCompleting()
+        time.sleep(0.2)
+        self.app.processEvents()
+        self.assertEqual(len(found), 1)
+
+    def test_hooks(self):
+        self.backend.setHooks("Add-Content -LiteralPath {file} -Value '# formatted'", "echo finished > done.txt")
+        self.backend.setSetting("auto_edit", True)
+        try:
+            self.ask({"calls": [call("write_file", path="a'b.py", content="x\n")]}, {"text": "ok"})
+            self.idle()
+            self.assertIn("# formatted", (self.project / "a'b.py").read_text())
+            self.assertTrue((self.project / "done.txt").exists())
+            self.backend.undoTask()
+            self.assertFalse((self.project / "a'b.py").exists())
+        finally:
+            self.backend.setSetting("auto_edit", False)
+            self.backend.setHooks("", "")
+
+    def test_finding_by_meaning(self):
+        (self.project / "zebra.py").write_text("zzz = 'zebra zoo'\n")
+        self.ask({"calls": [call("find_code", query="zebra zoo zzz")]}, {"text": "ok"})
+        self.idle()
+        row = self.backend.messages.rows[1]
+        self.assertTrue(row["ok"], row)
+        self.assertTrue(row["detail"].startswith("zebra.py"), row["detail"])
 
     def test_picture(self):
         from PySide6.QtGui import QImage

@@ -7,7 +7,8 @@ import CodexOffline
 Rectangle {
     id: card
     readonly property var request: Backend.state.permission
-    readonly property bool command: !!request && request.kind === "command"
+    readonly property bool command: !!request && request.kind !== "edit"
+    readonly property bool tool: !!request && request.kind === "tool"
     visible: !!request
     color: Theme.surface
     radius: Theme.radius
@@ -46,7 +47,7 @@ Rectangle {
         Text {
             visible: card.command
             Layout.fillWidth: true
-            text: (Backend.state.is_admin ? "คำสั่งนี้จะรันด้วยสิทธิ์ admin แก้ไฟล์ระบบและการตั้งค่า Windows ได้ " : "")
+            text: card.tool ? "ข้อมูลข้างบนจะถูกส่งให้โปรแกรมอื่น ซึ่งอาจใช้เน็ตหรือแก้ข้อมูลได้ อ่านก่อนอนุญาต" : (Backend.state.is_admin ? "คำสั่งนี้จะรันด้วยสิทธิ์ admin แก้ไฟล์ระบบและการตั้งค่า Windows ได้ " : "")
                   + "คำสั่งทำได้ทุกอย่างในเครื่อง รวมถึงนอกโฟลเดอร์โปรเจกต์ และย้อนกลับไม่ได้ อ่านก่อนอนุญาต"
             color: Backend.state.is_admin ? Theme.warning : Theme.muted
             wrapMode: Text.Wrap
@@ -92,7 +93,7 @@ Rectangle {
             spacing: 8
             Item { Layout.fillWidth: true }
             AppButton { objectName: "denyButton"; kind: "neutral"; label: "ไม่อนุญาต"; onClicked: Backend.answer(false) }
-            AppButton { objectName: "allowButton"; kind: "success"; label: card.command ? "รันคำสั่ง" : "อนุญาต"; onClicked: Backend.answer(true) }
+            AppButton { objectName: "allowButton"; kind: "success"; label: card.command && !card.tool ? "รันคำสั่ง" : "อนุญาต"; onClicked: Backend.answer(true) }
         }
     }
 }

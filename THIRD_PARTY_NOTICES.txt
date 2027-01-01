@@ -1,0 +1,39 @@
+Codex AI Offline - Third-Party Notices
+======================================
+
+The installer can also add the programs below. They belong to their authors and
+are distributed unmodified under their own licenses.
+
+
+stable-diffusion.cpp (makes pictures)
+-------------------------------------
+Copyright (c) 2023 leejet
+License: MIT - see third_party\image\stable-diffusion.cpp.txt
+Website: https://github.com/leejet/stable-diffusion.cpp
+Release master-1352-400a530, Windows x64, Vulkan. The licenses of ggml, libwebp,
+libwebm, opus and boringssl are in the same folder.
+
+The model files are not included. The app downloads them from Hugging Face when
+the user presses the button: Z-Image-Turbo (Tongyi-MAI, GGUF by leejet),
+Qwen3-4B-Instruct-2507 (Qwen, GGUF by unsloth) and the VAE (Comfy-Org).
+All three are listed as Apache License 2.0.
+
+
+VB-CABLE Virtual Audio Driver (spoken notices into the microphone)
+------------------------------------------------------------------
+Developed by VB-Audio Software (Vincent Burel)
+License: Donationware - see third_party\vbcable\readme.txt
+Website: https://vb-audio.com/Cable/  (www.vb-cable.com)
+Licensing: https://vb-audio.com/Services/licensing.htm
+Support the developer: https://shop.vb-audio.com/en/win-apps/11-vb-cable.html
+
+VB-CABLE is a donationware, all participations are welcome. The original setup
+program and its digital signature are used. Uninstalling Codex AI Offline does
+not remove VB-CABLE, because other programs may use it. To remove it, run
+VBCABLE_Setup_x64.exe from VB-Audio and choose Remove Driver.
+
+
+Qt and PySide6
+--------------
+License: LGPL 3.0 - see parts\licenses
+Website: https://www.qt.io

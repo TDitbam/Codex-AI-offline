@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codex_offline import __version__  # noqa: E402
-from codex_offline.core.agent import READING, TOOLS  # noqa: E402
+from codex_offline.core.agent import IMAGE_TOOL, READING, TOOLS  # noqa: E402
 from codex_offline.core.commands import BUILTIN  # noqa: E402
 from codex_offline.core.store import DEFAULTS  # noqa: E402
 from codex_offline.core.voice import PHRASES, SYSTEMS  # noqa: E402
@@ -37,7 +37,7 @@ def build(text):
     head, mark, _old = text.partition(MARK)
     if not mark:
         raise SystemExit("marker not found in %s" % DOC)
-    tools = [tool["function"] for tool in TOOLS]
+    tools = [tool["function"] for tool in TOOLS + [IMAGE_TOOL]]
     parts = [
         ("ก. คำสั่ง", table(("คำสั่ง", "หน้าที่"), [("`/%s`" % name, title) for name, (title, _prompt) in BUILTIN.items()])),
         ("ข. เครื่องมือของ AI", table(("ชื่อ", "พารามิเตอร์", "คำอธิบายที่โมเดลเห็น", "ใช้ในโหมดวางแผน"), [

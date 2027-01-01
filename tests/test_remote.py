@@ -48,7 +48,7 @@ class Server(unittest.TestCase):
     def setUp(self):
         self.pairing, self.done = Pairing([], lambda: None), []
         self.server = RemoteServer(self.pairing, lambda: {"busy": False}, lambda data: self.done.append(data) or True,
-                                   0, "127.0.0.1")
+                                   lambda name: b"png" if name == "a.png" else None, 0, "127.0.0.1")
         self.addCleanup(self.server.close)
         self.pairing.open = True
         self.token = self.pairing.pair(self.pairing.code)
@@ -69,6 +69,11 @@ class Server(unittest.TestCase):
         self.assertIn("default-src 'self'", reply.headers["Content-Security-Policy"])
         for path in ("/" + ".." + "/core/remote.py", "/%2e%2e/core/remote.py", "/index.html"):
             self.assertEqual(self.ask("GET", path)[0], 404)
+
+    def test_picture(self):
+        self.assertEqual(self.ask("GET", "/api/picture?name=a.png")[0], 401)
+        self.assertEqual(self.ask("GET", "/api/picture?name=a.png", X_Token=self.token)[:2], (200, "png"))
+        self.assertEqual(self.ask("GET", "/api/picture?name=..%2Fb", X_Token=self.token)[0], 404)
 
     def test_needs_a_token(self):
         self.assertEqual(self.ask("GET", "/api/state")[0], 401)

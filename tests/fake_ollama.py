@@ -34,6 +34,11 @@ class FakeOllama:
 
             def do_POST(self):
                 fake.requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                if self.path == "/api/generate" and fake.requests[-1].get("keep_alive") == 0:
+                    return self._send(200, {"done": True, "done_reason": "unload"})
+                if self.path == "/api/embed":       # likeness = the same letters
+                    return self._send(200, {"embeddings": [[text.count(letter) + 0.01 for letter in "abcdefghijklmnopqrstuvwxyz"]
+                                                           for text in fake.requests[-1]["input"]]})
                 reply = fake.replies.pop(0)
                 if reply.get("error"):
                     return self._send(400, {"error": reply["error"]})

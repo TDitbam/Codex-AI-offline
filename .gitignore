@@ -7,3 +7,6 @@ __pycache__/
 
 # The base program; it has its own git repository.
 TDitbam-Streamer-Suite/
+
+# Programs of others for the installer; tools/fetch_third_party.py gets them.
+/third_party/

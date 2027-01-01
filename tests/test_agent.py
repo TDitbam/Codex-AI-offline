@@ -207,6 +207,23 @@ class Modes(Base):
         self.assertEqual(self.fake.requests[1]["messages"][-1]["content"], "ใหม่")
 
 
+class Talk(Base):
+    def test_no_project_tools(self):
+        self.extra = {"talk": True}
+        (self.root / "CODEX.md").write_text("secret rule", encoding="utf-8")
+        self.run_agent({"calls": [call("read_file", path="a.py")]}, {"text": "ok"})
+        self.assertNotIn("tools", self.fake.requests[0])
+        self.assertNotIn("secret rule", self.fake.requests[0]["messages"][0]["content"])
+        self.assertIn("not available", next(m["content"] for m in self.history if m["role"] == "tool"))
+
+    def test_picture(self):
+        made = []
+        self.extra = {"talk": True, "draw": lambda prompt, shape, cancel: made.append((prompt, shape)) or "p.png"}
+        self.run_agent({"calls": [call("create_image", prompt="a cat", shape="Wide")]}, {"text": "นี่ครับ"})
+        self.assertEqual(made, [("a cat", "wide")])
+        self.assertIn(("picture", {"text": "a cat", "detail": "p.png"}), self.events)
+
+
 class Memory(Base):
     def names(self):
         return [tool["function"]["name"] for tool in self.fake.requests[-1]["tools"]]

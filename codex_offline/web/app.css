@@ -31,6 +31,7 @@ pre { margin: 6px 0; padding: 10px; background: #14171D; border: 1px solid var(-
 details, .notice { padding: 8px 12px; background: var(--card); border-left: 3px solid #22A06B; border-radius: 8px; color: var(--muted); font-size: 14px; }
 details.failed { border-color: #D84A4A; }
 .notice { border-color: var(--warn); color: var(--warn); white-space: pre-wrap; }
+figure { margin: 0; } figure img { max-width: 100%; border-radius: 12px; } figcaption { color: var(--muted); font-size: 13px; }
 details pre { max-height: 40vh; overflow: auto; }
 
 section { margin: 0 12px 8px; padding: 10px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; max-height: 45vh; overflow-y: auto; flex: none; }

@@ -56,6 +56,7 @@ ApplicationWindow {
         Sidebar {
             SplitView.preferredWidth: 250
             SplitView.minimumWidth: 180
+            onTalk: root.leaveFile(function() { Backend.openTalk() })
             onPickFolder: root.leaveFile(function() { folderDialog.open() })
             onOpenFile: function(path) { root.leaveFile(function() { Backend.openFile(path) }) }
         }
@@ -97,6 +98,7 @@ ApplicationWindow {
                 AppSwitch {
                     height: Theme.controlHeight
                     label: "วางแผนอย่างเดียว"
+                    visible: !root.s.talk
                     checked: root.s.plan_only
                     enabled: !root.s.busy
                     onToggled: Backend.setSetting("plan_only", checked)
@@ -107,6 +109,7 @@ ApplicationWindow {
                 AppSwitch {
                     height: Theme.controlHeight
                     label: "แก้ไฟล์โดยไม่ต้องถาม"
+                    visible: !root.s.talk
                     checked: root.s.auto_edit
                     enabled: !root.s.busy
                     onToggled: Backend.setSetting("auto_edit", checked)
@@ -125,13 +128,15 @@ ApplicationWindow {
                     ToolTip.delay: 500
                     ToolTip.text: "เปิดโปรแกรมใหม่ด้วยสิทธิ์ผู้ดูแลระบบ และขอสิทธิ์ทุกครั้งที่เปิด\nคำสั่งที่คุณอนุญาตให้ AI รันจะได้สิทธิ์ admin ด้วย"
                 }
+                ImagePanel {}
                 ProjectPanel {
+                    visible: !root.s.talk
                     onOpenRules: root.leaveFile(function() { Backend.openRules() })
                     onOpenLog: function(memory) { root.leaveFile(function() { Backend.openLog(memory) }) }
                 }
                 RemotePanel {}
                 SystemTts {}
-                AppButton { kind: "ghost"; label: "ย้อนการแก้ล่าสุด"; enabled: root.s.can_undo && !root.s.busy; onClicked: Backend.undo() }
+                AppButton { kind: "ghost"; label: "ย้อนการแก้ล่าสุด"; visible: !root.s.talk; enabled: root.s.can_undo && !root.s.busy; onClicked: Backend.undo() }
                 AppButton { kind: "ghost"; label: "ย้อนทั้งงาน (" + root.s.undo_count + ")"; visible: root.s.undo_count > 1; enabled: !root.s.busy; onClicked: Backend.undoTask() }
                 AppButton { kind: "ghost"; label: "เช็ก Ollama"; visible: root.s.online; onClicked: Backend.refreshModels() }
                 AppButton { kind: "cyan"; label: "เปิด Ollama"; visible: !root.s.online; onClicked: Backend.startOllama() }
@@ -171,20 +176,28 @@ ApplicationWindow {
                         wrapMode: Text.Wrap
                         color: Theme.text
                         font.pixelSize: 20
-                        text: root.s.workspace ? "อยากให้ช่วยเขียนอะไร" : "เริ่มจากเลือกโฟลเดอร์โปรเจกต์"
+                        text: root.s.talk ? "คุยเรื่องอะไรดี" : root.s.workspace ? "อยากให้ช่วยเขียนอะไร" : "เริ่มจากเลือกโฟลเดอร์โปรเจกต์"
                     }
                     Text {
                         width: parent.width
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
                         color: Theme.muted
-                        text: "AI ทำงานในเครื่องนี้ผ่าน Ollama อ่านและแก้ไฟล์ได้เฉพาะในโฟลเดอร์ที่เลือก และถามก่อนแก้ไฟล์หรือรันคำสั่ง"
+                        text: root.s.talk ? "ถามหรือคุยได้ทุกเรื่อง AI ทำงานในเครื่องนี้ ไม่ใช้เน็ต จึงไม่รู้ข่าวล่าสุด และมองไม่เห็นไฟล์ของคุณ" + (root.s.draw === "ready" ? " อยากได้รูปก็พิมพ์บอกได้เลย" : "") :
+                              "AI ทำงานในเครื่องนี้ผ่าน Ollama อ่านและแก้ไฟล์ได้เฉพาะในโฟลเดอร์ที่เลือก และถามก่อนแก้ไฟล์หรือรันคำสั่ง"
                     }
                     AppButton {
                         anchors.horizontalCenter: parent.horizontalCenter
                         visible: !root.s.workspace
                         label: "เลือกโฟลเดอร์"
                         onClicked: folderDialog.open()
+                    }
+                    AppButton {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        visible: !root.s.workspace
+                        kind: "neutral"
+                        label: "แชททั่วไป"
+                        onClicked: Backend.openTalk()
                     }
                 }
             }
@@ -244,7 +257,7 @@ ApplicationWindow {
                     Layout.alignment: Qt.AlignBottom
                     implicitHeight: 44
                     kind: "neutral"
-                    label: "รูป"
+                    label: "แนบรูป"
                     enabled: !!root.s.workspace && !root.s.busy
                     onClicked: imageDialog.open()
                     ToolTip.visible: hovered
@@ -264,7 +277,7 @@ ApplicationWindow {
                         padding: 12
                         focus: true
                         enabled: !!root.s.workspace
-                        placeholderText: "พิมพ์งานที่อยากให้ทำ  (Enter ส่ง, Shift+Enter ขึ้นบรรทัดใหม่, / คำสั่ง, @ แนบไฟล์)"
+                        placeholderText: root.s.talk ? "พิมพ์ข้อความ  (Enter ส่ง, Shift+Enter ขึ้นบรรทัดใหม่)" : "พิมพ์งานที่อยากให้ทำ  (Enter ส่ง, Shift+Enter ขึ้นบรรทัดใหม่, / คำสั่ง, @ แนบไฟล์)"
                         placeholderTextColor: "#6B7482"
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.Wrap

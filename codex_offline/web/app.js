@@ -83,7 +83,7 @@ function readNews(before) {
   const mark = state.session + ":" + state.answers;
   if (!before || before.session !== state.session) { lastRead = mark; return; }   // old chats are not read
   if (state.permission && (!before.permission || before.permission.id !== state.permission.id))
-    speak(state.permission.kind === "command" ? "เอไอขออนุญาตรันคำสั่ง" : "เอไอขออนุญาตแก้ไฟล์");
+    speak(state.permission.kind === "edit" ? "เอไอขออนุญาตแก้ไฟล์" : state.permission.kind === "tool" ? "เอไอขออนุญาตใช้เครื่องมือ" : "เอไอขออนุญาตรันคำสั่ง");
   if (state.busy || mark === lastRead) return;
   lastRead = mark;
   const last = state.rows.at(-1);
@@ -99,7 +99,19 @@ function make(tag, kind, text) {
   if (text !== undefined) item.textContent = text;
   return item;
 }
+function drawPicture(row) {
+  const box = make("figure"), image = make("img");
+  image.alt = row.text;
+  box.append(image, make("figcaption", "", "กำลังโหลดรูป..."));
+  // An <img> cannot send the token, so the page fetches the file itself.
+  fetch("/api/picture?name=" + encodeURIComponent(row.picture), { headers: { "X-Token": token } })
+    .then(reply => reply.ok ? reply.blob() : Promise.reject())
+    .then(blob => { image.onload = () => URL.revokeObjectURL(image.src); image.src = URL.createObjectURL(blob); box.lastChild.textContent = ""; })
+    .catch(() => { box.lastChild.textContent = "เปิดรูปไม่ได้"; });
+  return box;
+}
 function drawRow(row) {
+  if (row.role === "picture") return drawPicture(row);
   if (row.role === "user") return make("div", "user", row.text);
   if (row.role === "notice") return make("div", "notice", row.text);
   if (row.role === "tool") {
@@ -155,7 +167,7 @@ function draw() {
     $("ask").scrollTop = 0;
   }
   if (ask) {
-    $("askNote").textContent = ask.kind !== "command" ? "" :
+    $("askNote").textContent = ask.kind === "edit" ? "" : ask.kind === "tool" ? "ข้อมูลนี้จะถูกส่งให้โปรแกรมอื่น อ่านก่อนอนุญาต" :
       (state.admin ? "คำสั่งนี้จะรันด้วยสิทธิ์ admin " : "") + "คำสั่งทำได้ทุกอย่างในคอม และย้อนกลับไม่ได้ อ่านก่อนอนุญาต";
     $("allow").disabled = $("deny").disabled = false;
   }

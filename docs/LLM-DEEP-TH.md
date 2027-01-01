@@ -1,4 +1,4 @@
-# Codex AI Offline 0.4.0 | เอกสารเชิงลึกสำหรับ AI
+# Codex AI Offline 0.5.0 | เอกสารเชิงลึกสำหรับ AI
 
 เอกสารนี้ทำให้ AI เช่น Google Gemini และ NotebookLM เข้าใจโปรแกรมสามด้าน คือวิธีใช้ กลไกข้างใน และการไล่แก้ปัญหา ภาคผนวกท้ายไฟล์สร้างจากโค้ดด้วย `tools/make_llm_doc.py` ถ้าใส่ใน NotebookLM ให้ลบฉบับเก่าออกก่อน
 
@@ -16,6 +16,8 @@
 
 | เข้าใจผิดว่า | ความจริง |
 |---|---|
+| สร้างรูปผ่าน Ollama | ไม่ใช่ ใช้ stable-diffusion.cpp แยกต่างหาก และพักโมเดลแชทระหว่างสร้าง |
+| แชททั่วไปค้นเว็บหรืออ่านไฟล์ได้ | ไม่ได้ |
 | ต้องมี API key หรือเน็ต | ไม่ต้อง ใช้ Ollama ในเครื่อง และไม่แสดงโมเดลแบบ cloud |
 | ตัวติดตั้งมีโมเดลมาด้วย | ไม่มี ต้องลง Ollama และโมเดลเอง |
 | เปิด "แก้ไฟล์โดยไม่ต้องถาม" แล้วคำสั่งรันเองด้วย | ไม่ คำสั่งยังถามทุกครั้ง ยกเว้นรันเทสต์ซ้ำในงานเดียวกัน |
@@ -25,7 +27,7 @@
 | `/commit` จะ commit ให้ | แค่ร่างข้อความ |
 | `ai-log` ปลอดภัยพอให้อัปโหลดได้เลย | ปิดข้อมูลลับได้เฉพาะรูปแบบที่รู้จัก ต้องอ่านทวนก่อน |
 | ใช้มือถือสั่งงานจากนอกบ้านได้ | ไม่ได้ รับเฉพาะเครือข่ายส่วนตัว |
-| System TTS อ่านคำตอบของ AI | ไม่ใช่ เป็นเสียงแจ้งเตือนสั้น ๆ การอ่านคำตอบอยู่ที่หน้าเว็บบนมือถือ |
+| System TTS กับการอ่านคำตอบเป็นเรื่องเดียวกัน | เป็นคนละสวิตช์ในแผงเดียวกัน System TTS คือเสียงแจ้งเตือนสั้น ๆ ส่วนการอ่านคำตอบใช้เสียงของ Windows หรือของมือถือ |
 
 ## 1. ภาพรวม
 
@@ -88,6 +90,29 @@
 - **สิทธิ์ admin** ปิดไว้ตั้งแต่แรก ถ้าเปิด คำสั่งของ AI ที่อนุญาตจะได้สิทธิ์ admin ด้วย
 - **System TTS** ไฟล์เสียงมากับโปรแกรม เปิดปิดแยก 4 ระบบ และส่งเข้าไมค์ผ่าน VB-CABLE ได้ ในแอปอื่นให้เลือกไมค์เป็น CABLE Output
 
+### 3.9 แชททั่วไป
+
+ปุ่ม **แชททั่วไป** ทางซ้าย AI คุยได้ทุกเรื่องแต่ไม่มีเครื่องมือไฟล์ ไม่มีบันทึกงาน และใช้คำสั่งได้แค่ `/help`, `/image`, `/compact` กดปุ่มชื่อโปรเจกต์เพื่อกลับ
+
+### 3.10 สร้างรูป
+
+- พิมพ์บอกในแชททั่วไป หรือ `/image สิ่งที่อยากได้` โมเดลแชทเขียนคำบรรยายเป็นภาษาอังกฤษแล้วเรียกเครื่องมือ `create_image` จึงต้องเป็นโมเดลที่ใช้เครื่องมือได้
+- ปุ่ม **สร้างรูป** ดาวน์โหลดโมเดลครั้งเดียว (ราว 6.5 GB หยุดแล้วโหลดต่อได้ ตรวจ SHA-256) เก็บที่ `%USERPROFILE%\Codex-AI-models`
+- ตัววาดคือ `third_party\image\sd-cli.exe` ถ้าปุ่มบอกว่ายังไม่ได้ลง ให้เปิดตัวติดตั้งแล้วเลือก "ตัวสร้างรูป"
+- ขนาด 768x768, 1024x576, 576x1024 ไม่เกิน 4 รูปต่อคำถาม เก็บที่ `รูปภาพ\Codex AI Offline`
+- วัดบน RTX 4060 Laptop 8 GB: รูปแรก 97 วินาที รูปถัดไป 38 วินาที ใช้แรมการ์ดจอสูงสุดราว 3.3 GB เครื่องอื่นต่างไปได้
+
+### 3.11 อ่านคำตอบออกเสียง
+
+สวิตช์ในแผง **System TTS** ใช้เสียงของ Windows ไม่ใช้เน็ต ถ้าไม่มีเสียงไทย แผงจะมีปุ่มเปิดหน้าตั้งค่าของ Windows ให้เพิ่ม
+
+### 3.12 เติมโค้ด hooks MCP และค้นตามความหมาย
+
+- **เติมโค้ด**: สวิตช์ในช่องแก้ไฟล์ หยุดพิมพ์ 0.7 วินาทีหรือกด Ctrl+Space แล้วกด Tab รับ Esc ทิ้ง ใช้โมเดลที่มีความสามารถ insert ถ้ามี ไม่อย่างนั้นใช้โมเดลแชท
+- **hooks**: สองช่องในแผง **โปรเจกต์ ▾** `{file}` คือไฟล์ที่เพิ่งแก้ รันโดยไม่ถามเพราะผู้ใช้ใส่เอง และไม่อ่านจากไฟล์ในโปรเจกต์
+- **MCP**: เฉพาะ stdio ตั้งใน `%APPDATA%\Codex-AI-offline\mcp.json` รูปแบบ `mcpServers` เหมือนโปรแกรมอื่น ตัวอย่างในไฟล์ปิดไว้ (`"disabled": true`) ให้ AI เห็นไม่เกิน 20 เครื่องมือ
+- **ค้นตามความหมาย**: เครื่องมือ `find_code` มีเมื่อ Ollama มีโมเดล embedding ดัชนีอยู่ที่ `%APPDATA%\Codex-AI-offline\index`
+
 ## 4. กลไกข้างใน
 
 ```text
@@ -125,6 +150,8 @@ core/workspace.py         ไฟล์และคำสั่ง
 | ช้ามาก | ใช้โมเดลเล็กลง หรือลด Context ให้พอดีการ์ดจอ |
 | ย้อนไฟล์ไม่ได้ | ไฟล์ถูกแก้หลังจาก AI แก้ โปรแกรมจึงไม่ทับ |
 | `/review` บอกว่าไม่พบ Git | ติดตั้ง Git หรือ GitHub Desktop |
+| สั่งสร้างรูปแล้ว AI แค่ตอบเป็นข้อความ | โมเดลไม่รองรับเครื่องมือ หรือปุ่ม "สร้างรูป" ยังไม่เป็นสีเขียว |
+| อ่านภาษาไทยไม่ออกเสียง | เพิ่มเสียงไทยใน Windows จากปุ่มในแผง System TTS |
 | มือถือเปิดหน้าไม่ได้ | ต้องอยู่ Wi-Fi เดียวกัน และดู Windows Firewall |
 | หน้าจอผิดปกติ | เปิดด้วย `--graphics=software` |
 | อื่น ๆ | ดู `app.log` |
@@ -135,6 +162,7 @@ core/workspace.py         ไฟล์และคำสั่ง
 - สร้าง: `build_release.ps1` ได้ `dist\CodexAIOffline` และตัวติดตั้งใน `installer\`
 - เลขรุ่นอยู่ที่เดียวใน `codex_offline/__init__.py`
 - โฟลเดอร์ข้อมูลใหม่ต้องเพิ่มใน `datas` ของ `build_exe.spec` และไฟล์ QML ใหม่ต้องเพิ่มใน `qmldir`
+- โปรแกรมเสริม: รัน `tools/fetch_third_party.py` ก่อนสร้าง ตัวติดตั้งจะมีตัวเลือก "ตัวสร้างรูป" (เลือกไว้แล้ว) และ VB-CABLE (ไม่ได้เลือกไว้ และซ่อนถ้ามีแล้ว)
 - ตัวติดตั้งใช้แบบเดียวกับโปรแกรมฐาน และปิด Codex AI Offline ที่เปิดอยู่ให้เองก่อนติดตั้งหรือถอน ไฟล์ที่แก้ค้างในโปรแกรมและยังไม่บันทึกจะหาย
 - ตัวติดตั้งยังไม่มีลายเซ็นดิจิทัล Windows อาจเตือน
 
@@ -142,7 +170,7 @@ core/workspace.py         ไฟล์และคำสั่ง
 
 1. แก้ให้น้อยที่สุด และเพิ่มเทสต์ให้พฤติกรรมใหม่
 2. ห้ามแตะหน้าจอจากเธรดทำงาน ให้ส่งเหตุการณ์ผ่าน `Backend._post`
-3. ไม่เพิ่มการต่อเน็ต
+3. ไม่เพิ่มการต่อเน็ต ยกเว้นการดาวน์โหลดโมเดลรูปที่ผู้ใช้กดเอง
 4. คำสั่งของ AI ต้องถามผู้ใช้เสมอ
 5. ห้ามใส่รหัส อีเมล หรือ IP จริงในโค้ดและเอกสาร
 6. ก่อนออก Release ให้รัน `tools/make_llm_doc.py` ปรับเอกสารนี้ และร่าง `RELEASE_DRAFT_TH.md`
@@ -161,6 +189,7 @@ core/workspace.py         ไฟล์และคำสั่ง
 | `/explain` | อธิบายโค้ด |
 | `/fix` | หาสาเหตุและแก้บั๊ก |
 | `/init` | สำรวจโปรเจกต์แล้วเขียน CODEX.md |
+| `/image` | สร้างรูป |
 | `/compact` | ย่อบทสนทนาให้สั้นลง |
 
 ## ภาคผนวก ข. เครื่องมือของ AI
@@ -176,6 +205,7 @@ core/workspace.py         ไฟล์และคำสั่ง
 | `run_command` | command | Run a command in the project folder and get its output. | ไม่ได้ |
 | `update_plan` | current, steps | Show the user your plan for a longer task, and which step you are working on. | ไม่ได้ |
 | `remember` | text | Save one lasting fact about this project for future chats. | ไม่ได้ |
+| `create_image` | prompt, shape | Make a picture and show it to the user. Not for sexual pictures or for fakes of real people. | ไม่ได้ |
 
 ## ภาคผนวก ค. ค่าเริ่มต้นใน settings.json
 
@@ -195,6 +225,11 @@ core/workspace.py         ไฟล์และคำสั่ง
 | `remote_phones` | `[]` |
 | `log_off` | `[]` |
 | `workspace` | `""` |
+| `talk` | `false` |
+| `read_aloud` | `false` |
+| `autocomplete` | `false` |
+| `hooks` | `{}` |
+| `mcp` | `false` |
 
 ## ภาคผนวก ง. ประโยคของ System TTS
 
@@ -215,14 +250,19 @@ core/workspace.py         ไฟล์และคำสั่ง
 | ไฟล์ | คำอธิบายในโค้ด | คลาสและฟังก์ชัน |
 |---|---|---|
 | `codex_offline/__init__.py` | Codex AI Offline: a coding assistant that runs on local Ollama models. |  |
-| `codex_offline/core/agent.py` | The coding agent: model -> tools -> model ... until the model answers without a tool. | system_prompt, size_of, fit, plan_text, remind, with_images, arguments_of, Agent |
+| `codex_offline/core/agent.py` | The coding agent: model -> tools -> model ... until the model answers without a tool. | tool_of, system_prompt, size_of, fit, plan_text, remind, with_images, extra_arguments, arguments_of, Agent |
 | `codex_offline/core/commands.py` | What the user can type in the question: /commands and @files. | Request, custom, expand, help_text, suggest |
+| `codex_offline/core/complete.py` | Code completion in the editor: what belongs at the cursor. | clean, complete |
 | `codex_offline/core/elevation.py` | Running the app with administrator rights. Windows asks the user (UAC), not us. | is_admin, command, start_as_admin |
 | `codex_offline/core/git.py` | Reading the project's uncommitted changes. Nothing here changes the repository. | find_git, changes |
+| `codex_offline/core/images.py` | Making pictures on this PC with stable-diffusion.cpp and the Z-Image-Turbo model. | engine, model_folder, missing, fetch, download, draw, new_name |
+| `codex_offline/core/mcp.py` | Tools of other programs over the Model Context Protocol (stdio servers only). | read_config, create_config, Server, Servers |
 | `codex_offline/core/ollama.py` | Small Ollama client (standard library only), based on Streamer Suite's core/local_ai.py. | OllamaError, OllamaUnavailable, Cancelled, CancelToken, parse_url, is_cloud, OllamaClient |
 | `codex_offline/core/process.py` | Starting other programs from the packaged EXE. | clean_env, popen |
-| `codex_offline/core/project.py` | What a project tells the AI: its rules file, and a guess of its test command. | rules_file, read_rules, create_rules, suggest_test |
+| `codex_offline/core/project.py` | What a project tells the AI: its rules file, and a guess of its test command. | rules_file, read_rules, create_rules, hook_command, suggest_test |
 | `codex_offline/core/remote.py` | Remote control from a phone on the same home network, as a small web page. | home_address, own_addresses, digest, Pairing, RemoteServer |
+| `codex_offline/core/semantic.py` | Finding code by meaning, with an embedding model of Ollama. The index stays on this PC. | Index |
+| `codex_offline/core/speech.py` | Reads the AI's answers aloud with the voices of Windows. Nothing here uses the internet. | has_thai, pieces, Reader |
 | `codex_offline/core/store.py` | Settings and saved chats: JSON files in %APPDATA%\Codex-AI-offline. | data_dir, Store, new_session |
 | `codex_offline/core/voice.py` | System TTS: short spoken notices, so the user need not watch the window. | find_cable, play, Voice |
 | `codex_offline/core/worklog.py` | The project's work log and memory: Markdown files that people, Git and the AI can read. | clean, record, today, append, newest, recall, note, create_memory |

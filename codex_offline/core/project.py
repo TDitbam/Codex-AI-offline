@@ -42,6 +42,11 @@ def create_rules(workspace):
     return name
 
 
+def hook_command(command, path=""):
+    """The user's command with {file} filled in, quoted so that no file name can become a command."""
+    return command.replace("{file}", "'" + path.replace("'", "''") + "'")
+
+
 def suggest_test(workspace):
     """Only a suggestion for the settings; nothing runs until the user turned it on."""
     root = workspace.root

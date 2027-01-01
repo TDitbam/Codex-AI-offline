@@ -103,9 +103,9 @@ class Pairing:
 
 
 class RemoteServer:
-    """``state()`` and ``act(data)`` return JSON values; they are called on server threads."""
+    """``state()`` and ``act(data)`` return JSON values, ``picture(name)`` a PNG or None; they are called on server threads."""
 
-    def __init__(self, pairing, state, act, port=PORT, host="0.0.0.0"):
+    def __init__(self, pairing, state, act, picture=lambda name: None, port=PORT, host="0.0.0.0"):
         server = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -123,10 +123,10 @@ class RemoteServer:
             def _reply(self, status, body, kind="application/json"):
                 body = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
                 self.send_response(status)
-                for name, value in (("Content-Type", kind + "; charset=utf-8"), ("Content-Length", str(len(body))),
+                for name, value in (("Content-Type", kind if kind.startswith("image/") else kind + "; charset=utf-8"), ("Content-Length", str(len(body))),
                                     ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
                                     ("Referrer-Policy", "no-referrer"), ("X-Frame-Options", "DENY"),
-                                    ("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")):
+                                    ("Content-Security-Policy", "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'")):
                     self.send_header(name, value)
                 self.end_headers()
                 self.wfile.write(body)
@@ -159,6 +159,11 @@ class RemoteServer:
                 if url.path in PAGES:
                     name, kind = PAGES[url.path]
                     return self._reply(200, (WEB / name).read_bytes(), kind)
+                if url.path == "/api/picture":
+                    if self._known():
+                        data = picture((parse_qs(url.query).get("name") or [""])[0])
+                        self._reply(200, data, "image/png") if data else self._reply(404, {"error": "not found"})
+                    return
                 if url.path != "/api/state":
                     return self._reply(404, {"error": "not found"})
                 if self._known():

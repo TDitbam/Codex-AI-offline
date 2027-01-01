@@ -8,6 +8,7 @@ Rectangle {
     id: side
     readonly property var s: Backend.state
     signal pickFolder()
+    signal talk()
     signal openFile(string path)
     color: Theme.sidebar
 
@@ -26,12 +27,21 @@ Rectangle {
         AppButton {
             Layout.fillWidth: true
             kind: "neutral"
-            label: side.s.workspace_name || "เลือกโฟลเดอร์โปรเจกต์"
+            label: side.s.project_name || "เลือกโฟลเดอร์โปรเจกต์"
             enabled: !side.s.busy
-            onClicked: side.pickFolder()
-            ToolTip.visible: hovered && !!side.s.workspace
+            opacity: side.s.talk ? 0.7 : 1
+            onClicked: side.s.talk && side.s.project_name ? Backend.openProject() : side.pickFolder()
+            ToolTip.visible: hovered && !!side.s.project_name
             ToolTip.delay: 500
-            ToolTip.text: side.s.workspace + "\nกดเพื่อเปลี่ยนโฟลเดอร์"
+            ToolTip.text: side.s.talk ? "กลับไปที่โปรเจกต์" : side.s.workspace + "\nกดเพื่อเปลี่ยนโฟลเดอร์"
+        }
+        AppButton {
+            objectName: "talkButton"
+            Layout.fillWidth: true
+            kind: side.s.talk ? "primary" : "neutral"
+            label: "แชททั่วไป"
+            enabled: !side.s.busy
+            onClicked: side.talk()
         }
 
         RowLayout {
@@ -43,6 +53,7 @@ Rectangle {
         }
         ListView {
             Layout.fillWidth: true
+            Layout.fillHeight: side.s.talk
             Layout.preferredHeight: Math.min(contentHeight, side.height * 0.28)
             clip: true
             model: Backend.sessions
@@ -84,6 +95,7 @@ Rectangle {
         }
 
         RowLayout {
+            visible: !side.s.talk
             Layout.fillWidth: true
             Layout.topMargin: 6
             Heading { text: "ไฟล์"; Layout.fillWidth: true }
@@ -92,6 +104,7 @@ Rectangle {
         }
         ListView {
             objectName: "fileList"
+            visible: !side.s.talk
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
