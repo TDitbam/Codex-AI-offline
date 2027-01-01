@@ -59,6 +59,44 @@ ApplicationWindow {
         }
     }
 
+    Dialog {
+        id: autoRun
+        objectName: "autoRunDialog"
+        anchors.centerIn: parent
+        width: 480
+        modal: true
+        padding: 20
+        background: Rectangle { color: Theme.surface; radius: Theme.radius; border.color: Theme.border }
+        contentItem: ColumnLayout {
+            spacing: 14
+            Text { text: "ให้ AI รันคำสั่งเองโดยไม่ถาม?"; color: Theme.text; font.bold: true; font.pixelSize: Theme.sectionSize }
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Theme.text
+                text: "คำสั่งทำได้ทุกอย่างที่คุณทำได้ และย้อนกลับไม่ได้ โปรแกรมที่ AI เขียนเองก็จะรันได้ทันที"
+            }
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Theme.muted
+                text: "ยังถามเมื่อเห็นคำสั่งลบไฟล์ git push ใช้เน็ต เปลี่ยนค่า Windows หรือยุ่งกับที่นอกโปรเจกต์ แต่จับได้ไม่ครบทุกแบบ ควรใช้กับโปรเจกต์ที่มี Git หรือสำรองไว้แล้ว"
+            }
+            Text {
+                visible: root.s.is_admin
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Theme.warning
+                text: "ตอนนี้เปิดด้วยสิทธิ์ admin คำสั่งของ AI จะแก้ไฟล์ระบบและการตั้งค่า Windows ได้ด้วย"
+            }
+            RowLayout {
+                spacing: 8
+                AppButton { kind: "neutral"; label: "ไม่เปิด"; onClicked: autoRun.close() }
+                AppButton { objectName: "autoRunYes"; kind: "danger"; label: "เปิดใช้"; onClicked: { autoRun.close(); Backend.setSetting("auto_run", true) } }
+            }
+        }
+    }
+
     SplitView {
         anchors.fill: parent
         handle: Rectangle { implicitWidth: 4; color: SplitHandle.hovered ? Theme.accent : Theme.border }
@@ -114,6 +152,20 @@ ApplicationWindow {
                     checked: root.s.auto_edit
                     enabled: !root.s.busy
                     onToggled: Backend.setSetting("auto_edit", checked)
+                }
+                AppSwitch {
+                    objectName: "autoRunSwitch"
+                    height: Theme.controlHeight
+                    label: "รันคำสั่งโดยไม่ต้องถาม"
+                    visible: !root.s.talk
+                    checked: root.s.auto_run
+                    onToggled: {        // also while the AI works: off counts from the next command
+                        if (checked) autoRun.open(); else Backend.setSetting("auto_run", false)
+                        checked = Qt.binding(function() { return root.s.auto_run })
+                    }
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
+                    ToolTip.text: "คำสั่งเสี่ยง เช่น ลบไฟล์ git push หรือใช้เน็ต ยังถามเหมือนเดิม\nปิดกลางงานได้ มีผลตั้งแต่คำสั่งถัดไป"
                 }
                 ImagePanel {}
                 WebPanel {}

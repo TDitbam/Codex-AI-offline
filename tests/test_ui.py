@@ -367,7 +367,8 @@ class Window(unittest.TestCase):
         self.assertEqual((self.backend.state["talk"], self.backend.state["workspace"]), (False, str(self.project)))
 
     def test_loop(self):
-        self.backend._update(is_admin=False)
+        self.backend._update(is_admin=True)     # allowed, with a warning in the panel
+        self.addCleanup(lambda: self.backend._update(is_admin=False))
         self.item("loopButton").clicked.emit()
         self.backend.setLoop(True, "", " ")
         self.assertIn("คำสั่งเทสต์", self.backend.state["loop_note"])
@@ -610,6 +611,43 @@ class Window(unittest.TestCase):
         self.assertEqual(self.store.settings["url"], self.fake.url)
         self.backend.setOllamaUrl(self.fake.url.replace("http://", "") + "/")
         self.assertEqual((self.backend.state["url"], self.backend.state["url_note"]), (self.fake.url, ""))
+
+    def test_commands_without_asking(self):
+        switch, panel = self.item("autoRunSwitch"), self.item("autoRunDialog")
+        switch.setProperty("checked", True)
+        switch.toggled.emit()
+        self.wait(lambda: panel.property("opened"))
+        self.assertFalse(self.backend.state["auto_run"])        # not before the user confirmed
+        self.item("autoRunYes").clicked.emit()
+        self.assertTrue(self.backend.state["auto_run"])
+        self.assertTrue(switch.property("checked"))
+        try:
+            self.ask({"calls": [call("run_command", command="Write-Output hello")]}, {"text": "ok"})
+            self.idle()
+            self.assertIn("hello", next(row["detail"] for row in self.backend.messages.rows if row["role"] == "tool"))
+            self.ask({"calls": [call("run_command", command="Remove-Item a.py")]}, {"text": "ok"})
+            self.wait(lambda: self.backend.state["permission"])
+            self.assertIn("ลบไฟล์", self.backend.state["permission"]["title"])
+            self.backend.answer(False)
+            self.idle()
+            self.assertTrue((self.project / "a.py").exists())
+            self.ask({"calls": [call("write_file", path="a.py", content="x = 2\n")]}, {"text": "ok"})      # files have a switch of their own
+            self.wait(lambda: self.backend.state["permission"])
+            self.backend.answer(False)
+            self.idle()
+            self.backend._update(is_admin=True)
+            self.ask({"calls": [call("run_command", command="Write-Output again")]}, {"text": "ok"})
+            self.idle()
+            self.assertIn("again", next(row["detail"] for row in self.backend.messages.rows[-3:] if row["role"] == "tool"))
+            self.backend._update(is_admin=False)
+        finally:
+            switch.setProperty("checked", False)
+            switch.toggled.emit()
+        self.assertFalse(self.backend.state["auto_run"])
+        self.ask({"calls": [call("run_command", command="Write-Output hello")]}, {"text": "ok"})
+        self.wait(lambda: self.backend.state["permission"])
+        self.backend.answer(False)
+        self.idle()
 
     def test_hooks(self):
         self.backend.setHooks("Add-Content -LiteralPath {file} -Value '# formatted'", "echo finished > done.txt")

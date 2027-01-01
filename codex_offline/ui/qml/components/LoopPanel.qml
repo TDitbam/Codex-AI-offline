@@ -54,6 +54,8 @@ AppButton {
                 }
             }
             Note { text: "เปิดทิ้งข้ามคืนได้ กดปิดแล้ว AI จะทำรอบที่ค้างให้จบก่อนหยุด ถ้าต้องหยุดทันที กดปุ่มหยุดในแชท รอบนั้นจะถูกย้อน" }
+            Text { visible: button.s.is_admin; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.warning
+                   text: "ตอนนี้เปิดด้วยสิทธิ์ admin เทสต์และโค้ดที่ AI เขียนจะรันด้วยสิทธิ์นี้ตอนไม่มีคนเฝ้า" }
             Text { visible: text.length > 0; Layout.fillWidth: true; wrapMode: Text.Wrap; color: button.on ? Theme.text : Theme.warning; text: button.s.loop_note; textFormat: Text.PlainText }
             Text { Layout.topMargin: 6; color: Theme.text; font.bold: true; text: "อยากให้เก่งเรื่องอะไร (ไม่ใส่ก็ได้)" }
             Field { id: goal; objectName: "loopGoal"; placeholderText: "เช่น ทำให้ค้นหาเร็วขึ้นและแม่นขึ้น" }

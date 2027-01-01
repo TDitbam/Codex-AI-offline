@@ -29,6 +29,7 @@ from ..core.mcp import Servers, create_config
 from ..core.project import create_rules, hook_command, rules_file, suggest_test
 from ..core.semantic import Index
 from ..core.library import LIMITS, Library, collect
+from ..core.risk import risk
 from ..core.remote import PORT, Pairing, RemoteServer, own_addresses
 from ..core.speech import Reader, has_thai
 from ..core.store import Store, new_session
@@ -88,7 +89,7 @@ class Backend(QObject):
         self._state = {
             "version": __version__, "busy": False, "status": "", "stats": "", "online": False, "models": [],
             "model": settings["model"], "num_ctx": settings["num_ctx"], "think": settings["think"],
-            "auto_edit": settings["auto_edit"], "plan_only": settings["plan_only"], "run_as_admin": settings["run_as_admin"],
+            "auto_edit": settings["auto_edit"], "auto_run": settings["auto_run"], "plan_only": settings["plan_only"], "run_as_admin": settings["run_as_admin"],
             "is_admin": is_admin(), "tts_on": self._tts_on(), "tts_mic": settings["tts_mic"], "tts_note": "",
             "contexts": list(CONTEXT_SIZES), "can_think": False, "can_see": False, "images": [], "undo_count": 0,
             "workspace": "", "workspace_name": "", "session": "", "permission": None, "can_undo": False,
@@ -238,7 +239,7 @@ class Backend(QObject):
     def setSetting(self, key, value):
         if key == "num_ctx":
             value = int(value)
-        elif key in ("think", "auto_edit", "plan_only", "autocomplete", "mcp", "web", "library", "update_auto", "to_tray", "notify"):
+        elif key in ("think", "auto_edit", "auto_run", "plan_only", "autocomplete", "mcp", "web", "library", "update_auto", "to_tray", "notify"):
             value = bool(value)
         elif key != "model" or not value:
             return
@@ -1231,7 +1232,6 @@ class Backend(QObject):
         problem = OFFLINE if not state["online"] or not state["model"] else \
             "โมเดลนี้ใช้เครื่องมือไม่ได้ เลือกโมเดลอื่นก่อน" if not self._ability("tools") else \
             "ใส่คำสั่งเทสต์ก่อน AI ต้องมีตัวตรวจว่ารอบไหนทำพัง" if not command else \
-            "ปิดสิทธิ์ admin แล้วเปิดโปรแกรมใหม่ก่อน ตอนไม่มีคนเฝ้า โค้ดที่ AI เขียนไม่ควรรันด้วยสิทธิ์ admin" if state["is_admin"] else \
             "บันทึกไฟล์ที่เปิดแก้อยู่ก่อน" if state["dirty"] else ""
         if problem:
             self._update(loop_note=problem)
@@ -1342,6 +1342,13 @@ class Backend(QObject):
 
     def _ask(self, request, cancel):
         """Worker thread: show the question and wait for the answer."""
+        if request["kind"] == "command" and self._state["auto_run"]:
+            # Looked up at every command, so turning the switch off counts at once.
+            why = risk(request["target"], self.workspace.root)
+            if not why:
+                cancel.check()
+                return True
+            request["title"] += " (ยังถามเพราะ: %s)" % why
         request["done"], request["allowed"] = threading.Event(), False
         cancel.on_cancel(request["done"].set)
         self._post("ask", request)
