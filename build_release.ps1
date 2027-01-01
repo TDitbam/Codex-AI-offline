@@ -1,5 +1,6 @@
 # Builds dist\CodexAIOffline\CodexAIOffline.exe and the installer in installer\.
-param([switch]$SkipInstaller)
+# -WithCable adds VB-CABLE: only with the agreement of its author, see installer_script.iss.
+param([switch]$SkipInstaller, [switch]$WithCable)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 Set-Location -LiteralPath $root
@@ -27,14 +28,15 @@ Remove-Item -LiteralPath $test -Recurse -Force
 if ($SkipInstaller) { Write-Host "Done: $exe"; exit 0 }
 
 Write-Host '[3/3] Building the installer...'
-foreach ($extra in 'image', 'vbcable') {
+foreach ($extra in @('image') + @(if ($WithCable) { 'vbcable' })) {
     if (-not (Test-Path -LiteralPath "$root\third_party\$extra")) { Write-Warning "The installer will not offer $extra. Run tools\fetch_third_party.py first." }
 }
 $iscc = @("$root\.tools\Inno Setup 6\ISCC.exe", "$base\.tools\Inno Setup 6\ISCC.exe",
     "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
     Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (-not $iscc) { throw 'Inno Setup 6 (ISCC.exe) was not found. The EXE itself was built.' }
-& $iscc /Qp "/DMyAppVersion=$version" installer_script.iss
+$options = @('/Qp', "/DMyAppVersion=$version") + @(if ($WithCable) { '/DAddCable' })
+& $iscc @options installer_script.iss
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
 
 $setup = Get-Item "$root\installer\Codex-AI-Offline-Setup-v$version.exe"

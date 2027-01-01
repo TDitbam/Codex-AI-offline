@@ -46,7 +46,9 @@ UninstallDisplayName={#MyAppName}
 #ifexist "third_party\image\sd-cli.exe"
   #define WithImage
 #endif
-#ifexist "third_party\vbcable\VBCABLE_Setup_x64.exe"
+; VB-CABLE must not be part of another installer without the agreement of its author (its readme.txt),
+; so it is only added by build_release.ps1 -WithCable. Never publish such an installer without that agreement.
+#ifdef AddCable
   #define WithCable
 #endif
 
