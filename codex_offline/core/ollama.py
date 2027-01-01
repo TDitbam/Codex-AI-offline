@@ -134,7 +134,7 @@ class OllamaClient:
         return response, close
 
     def models(self, timeout=5.0):
-        """Installed local models: [{name, tools, thinking, size}]."""
+        """Installed local models: [{name, tools, thinking, vision, size}]."""
         response, close = self._open("GET", "/api/tags", None, timeout)
         try:
             reply = json.loads(response.read().decode("utf-8"))
@@ -150,7 +150,8 @@ class OllamaClient:
             abilities = model.get("capabilities") or ["completion", "tools"]
             if "completion" in abilities:
                 result.append({"name": model["name"], "size": model.get("size", 0),
-                               "tools": "tools" in abilities, "thinking": "thinking" in abilities})
+                               "tools": "tools" in abilities, "thinking": "thinking" in abilities,
+                               "vision": "vision" in abilities})
         return sorted(result, key=lambda m: m["name"])
 
     def chat(self, model, messages, tools=None, options=None, think=None,

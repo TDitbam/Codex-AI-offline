@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 
 DEFAULTS = {"url": "http://127.0.0.1:11434", "model": "", "num_ctx": 16384, "think": False,
-            "auto_edit": False, "run_as_admin": False, "tts_off": [], "tts_mic": [], "tests": {}, "remote": False, "remote_phones": [],
+            "auto_edit": False, "plan_only": False, "run_as_admin": False, "tts_off": [], "tts_mic": [], "tests": {}, "remote": False, "remote_phones": [], "log_off": [],
             "workspace": ""}
 
 
@@ -79,4 +79,4 @@ class Store:
 
 
 def new_session(workspace):
-    return {"id": uuid.uuid4().hex, "title": "", "workspace": workspace, "rows": [], "history": [], "plan": None}
+    return {"id": uuid.uuid4().hex, "title": "", "workspace": workspace, "rows": [], "history": [], "plan": None, "recall": None, "summary": ""}

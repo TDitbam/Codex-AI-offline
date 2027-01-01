@@ -284,6 +284,87 @@ class Window(unittest.TestCase):
             self.backend.setRemote(False)
         self.assertEqual((self.backend.state["remote_on"], self.backend.state["remote_urls"]), (False, []))
 
+    def test_work_log(self):
+        self.backend.openLog(True)
+        self.assertEqual(self.backend.state["file"], "ai-log/MEMORY.md")
+        self.ask({"text": "ตอบเรื่องแรก"})
+        self.idle()
+        self.ask({"text": "ต่อ"})
+        self.idle()
+        self.assertNotIn("ตอบเรื่องแรก", self.fake.requests[-1]["messages"][0]["content"])     # it is in the history
+        self.backend.newChat()
+        self.ask({"text": "x"})
+        self.idle()
+        self.assertIn("ตอบเรื่องแรก", self.fake.requests[-1]["messages"][0]["content"])
+        self.backend.openLog(False)
+        self.assertIn("ตอบเรื่องแรก", self.item("editorArea").property("text"))
+        self.ask({"text": "ยังเปิดอยู่"})
+        self.idle()
+        self.assertIn("ยังเปิดอยู่", self.item("editorArea").property("text"))
+        before = (self.project / self.backend.state["log_file"]).read_bytes()
+        self.backend.setLog(False)
+        try:
+            self.backend.newChat()
+            self.ask({"text": "เงียบ"})
+            self.idle()
+            self.assertNotIn("<log>", self.fake.requests[-1]["messages"][0]["content"])
+            self.assertEqual((self.project / self.backend.state["log_file"]).read_bytes(), before)
+        finally:
+            self.backend.setLog(True)
+
+    def test_commands_and_suggestions(self):
+        field = self.item("questionInput")
+        field.setProperty("text", "/he")
+        self.assertEqual([item["text"] for item in field.property("found")], ["/help "])
+        field.setProperty("text", "/help")
+        self.item("sendButton").clicked.emit()
+        self.assertEqual(self.roles(), ["notice"])
+        self.assertFalse(self.backend.state["busy"])
+        self.assertFalse(self.backend.send("/wrong"))
+        self.assertIn("/help", self.backend.state["status"])
+        self.ask({"text": "จำได้"})
+        self.idle()
+        self.fake.replies = [{"text": "สรุปสั้น"}]
+        self.assertTrue(self.backend.send("/compact"))
+        self.idle()
+        self.assertEqual((self.backend.session["history"], self.backend.session["summary"]), ([], "สรุปสั้น"))
+        self.ask({"text": "ต่อ"})
+        self.idle()
+        self.assertIn("สรุปสั้น", self.fake.requests[-1]["messages"][0]["content"])
+
+    def test_picture(self):
+        from PySide6.QtGui import QImage
+        picture = QImage(2000, 100, QImage.Format.Format_RGB32)
+        picture.fill(0xFF0000)
+        self.assertTrue(picture.save(str(self.project / "p.png")))
+        self.backend.attachImage(QUrl.fromLocalFile(str(self.project / "p.png")))
+        self.assertEqual(len(self.backend.state["images"]), 1)
+        self.assertEqual(QImage(self.backend.state["images"][0]).width(), 1280)
+        self.backend.setSetting("model", "plain:1b")
+        self.assertFalse(self.backend.send("ดูรูป"))
+        self.backend.setSetting("model", "coder:1b")
+        self.ask({"text": "สีแดง"})
+        self.idle()
+        self.assertEqual(len(self.fake.requests[-1]["messages"][-1]["images"]), 1)
+        self.assertEqual(self.backend.state["images"], [])
+        self.assertIn("แนบรูป 1", self.backend.messages.rows[0]["text"])
+
+    def test_undo_whole_task(self):
+        self.backend.setSetting("auto_edit", True)
+        try:
+            self.ask({"calls": [call("write_file", path="a.py", content="x = 2")]}, {"text": "ok"})
+            self.idle()
+            self.ask({"calls": [call("write_file", path="a.py", content="x = 3"), call("write_file", path="new.py", content="n"),
+                                call("write_file", path="a.py", content="x = 4")]}, {"text": "ok"})
+            self.idle()
+            self.assertEqual(self.backend.state["undo_count"], 3)
+            self.backend.undoTask()
+            self.assertEqual((self.project / "a.py").read_bytes(), b"x = 2")
+            self.assertFalse((self.project / "new.py").exists())
+            self.assertEqual(self.backend.state["undo_count"], 1)
+        finally:
+            self.backend.setSetting("auto_edit", False)
+
     def test_spoken_notices(self):
         self.ask({"calls": [call("run_command", command="echo hi")]}, {"text": "ok"})
         self.wait(lambda: self.backend.state["permission"])

@@ -24,15 +24,16 @@ class Base(unittest.TestCase):
         self.events, self.asked, self.allow = [], [], True
         self.history = [{"role": "user", "content": "do it"}]
         self.cancel = CancelToken()
+        self.extra = {}
 
-    def run_agent(self, *replies, plan=None, test_command="", **options):
+    def run_agent(self, *replies, plan=None, test_command="", recall=None, **options):
         self.fake.replies = list(replies)
 
         def ask(request):
             self.asked.append(request)
             return self.allow
 
-        return Agent(self.client, Workspace(self.root), lambda *event: self.events.append(event), ask, plan, test_command).run(
+        return Agent(self.client, Workspace(self.root), lambda *event: self.events.append(event), ask, plan, test_command, recall, **self.extra).run(
             self.history, "coder:1b", 16384, self.cancel, **options)
 
 
@@ -160,6 +161,69 @@ class Rules(Base):
         self.run_agent({"text": "ok"})
         self.assertLess(self.prompt().count("ก"), 3000)
         self.assertEqual(self.events[0][0], "notice")
+
+
+class Modes(Base):
+    def test_plan_mode_cannot_change_anything(self):
+        self.extra = {"plan_only": True}
+        self.run_agent({"calls": [call("write_file", path="a.py", content="bad"), call("run_command", command="echo hi > made.txt"),
+                                  call("read_file", path="a.py")]}, {"text": "แผน"}, auto_edit=True, test_command="exit 1")
+        self.assertEqual((self.root / "a.py").read_bytes(), b"x = 1\n")
+        self.assertFalse((self.root / "made.txt").exists())
+        self.assertEqual(self.asked, [])
+        self.assertEqual([m["content"].startswith("Error") for m in self.history if m["role"] == "tool"], [True, True, False])
+        self.assertEqual({tool["function"]["name"] for tool in self.fake.requests[0]["tools"]}, set(agent_module.READING))
+
+    def test_plan_mode_model_that_only_wants_to_edit(self):
+        self.extra = {"plan_only": True}
+        edit = {"calls": [call("write_file", path="a.py", content="bad")]}
+        self.run_agent(edit, edit)
+        self.assertEqual(len(self.fake.requests), 2)
+        self.assertNotIn("tools", self.fake.requests[1])
+        self.assertEqual(self.history[-1]["role"], "tool")
+
+    def test_pictures(self):
+        (self.root / "p.png").write_bytes(b"picture")
+        self.history[0]["image_files"] = [str(self.root / "p.png"), str(self.root / "gone.png")]
+        self.extra = {"vision": True}
+        self.run_agent({"text": "ok"})
+        sent = self.fake.requests[0]["messages"][1]
+        self.assertEqual((sent["images"], "image_files" in sent), (["cGljdHVyZQ=="], False))
+        self.extra = {}
+        self.run_agent({"text": "ok"})
+        self.assertNotIn("images", self.fake.requests[1]["messages"][1])
+
+    def test_long_chat_is_summarised(self):
+        self.history = [{"role": "user", "content": "เก่า " * 4000}, {"role": "assistant", "content": "ตอบเก่า"}, {"role": "user", "content": "ใหม่"}]
+        self.run_agent({"text": "ผู้ใช้อยากได้ X"}, {"text": "ok"})
+        self.assertEqual([m["content"] for m in self.history], ["ใหม่", "ok"])
+        self.assertIn("ผู้ใช้อยากได้ X", self.fake.requests[1]["messages"][0]["content"])
+        self.assertIn(("summary", "ผู้ใช้อยากได้ X"), self.events)
+
+    def test_chat_goes_on_when_the_summary_fails(self):
+        self.history = [{"role": "user", "content": "เก่า " * 4000}, {"role": "assistant", "content": "a"}, {"role": "user", "content": "ใหม่"}]
+        self.run_agent({"error": "no"}, {"text": "ok"})
+        self.assertEqual(len(self.history), 4)
+        self.assertEqual(self.fake.requests[1]["messages"][-1]["content"], "ใหม่")
+
+
+class Memory(Base):
+    def names(self):
+        return [tool["function"]["name"] for tool in self.fake.requests[-1]["tools"]]
+
+    def test_off(self):
+        self.run_agent({"text": "ok"})
+        self.assertNotIn("remember", self.names())
+        self.assertNotIn("ai-log", self.fake.requests[-1]["messages"][0]["content"])
+
+    def test_recall_and_remember(self):
+        self.run_agent({"calls": [call("remember", text="ใช้ Python 3.14")]}, {"text": "ok"},
+                       recall={"memory": "- {a}", "log": "2027-01-01 งานเก่า"}, test_command="exit 1")
+        prompt = self.fake.requests[0]["messages"][0]["content"]
+        self.assertIn("- {a}", prompt)
+        self.assertIn("งานเก่า", prompt)
+        self.assertEqual([(request["kind"], request["target"]) for request in self.asked], [("edit", "ai-log/MEMORY.md")])
+        self.assertIn("ใช้ Python 3.14", (self.root / "ai-log/MEMORY.md").read_text(encoding="utf-8"))
 
 
 class Tests(Base):

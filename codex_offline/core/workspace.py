@@ -5,6 +5,7 @@ Every path is checked to be inside the folder. Changes are prepared first
 """
 import difflib
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -14,7 +15,7 @@ from pathlib import Path
 from .process import NO_WINDOW, popen
 
 SKIP_DIRS = {".git", ".hg", ".svn", ".venv", "venv", "node_modules", "__pycache__", ".mypy_cache",
-             ".pytest_cache", ".ruff_cache", ".idea", ".vs", ".gradle", ".tools", "dist", "build", "target"}
+             ".pytest_cache", ".ruff_cache", ".idea", ".vs", ".gradle", ".tools", "dist", "build", "target", "ai-log"}
 MAX_FILE_BYTES = 2_000_000
 MAX_SEARCH_BYTES = 1_000_000
 MAX_LIST = 300
@@ -23,6 +24,13 @@ MAX_READ_LINES = 400
 MAX_READ_CHARS = 16_000
 MAX_OUTPUT_CHARS = 8_000
 COMMAND_TIMEOUT = 180
+# Lines that name something, in the usual languages. Rough on purpose: a map, not a parser.
+SYMBOL = re.compile(
+    r"^\s*(?:(?:export|default|public|private|protected|internal|static|abstract|final|async|pub(?:\([^)]*\))?|override|sealed|partial|data|open)\s+)*"
+    r"(?:(?:class|interface|struct|enum|trait|impl|def|function\*?|func|fn|fun|namespace|module|object|record|component)\s+[\w$.<>()* ]*\w"
+    r"|(?:const|let|var)\s+[\w$]+\s*=\s*(?:async\s*)?(?:\([^)]*\)|[\w$]+)\s*=>)")
+CODE = {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".vue", ".java", ".kt", ".cs", ".go", ".rs", ".rb", ".php", ".swift", ".c", ".h",
+        ".cpp", ".hpp", ".cc", ".dart", ".lua", ".ps1", ".psm1", ".qml", ".scala"}
 
 
 class ToolError(ValueError):
@@ -46,6 +54,7 @@ class Change:
     before: object          # bytes, or None when the file is new
     after: bytes
     diff: list              # unified diff lines
+    task: int = 0           # changes of one question are taken back together
 
 
 def decode(raw):
@@ -68,7 +77,7 @@ class Workspace:
         self.root = Path(root).resolve()
         if not self.root.is_dir():
             raise ToolError("ไม่พบโฟลเดอร์: %s" % root)
-        self._undo = []
+        self._undo, self._task = [], 0
 
     # ----- paths -----
 
@@ -127,6 +136,41 @@ class Workspace:
             if len(lines) > MAX_LIST:
                 return "\n".join(lines[:MAX_LIST]) + "\n... more files; list a subfolder to see them"
         return "\n".join(lines) or "(empty folder)"
+
+    def file_names(self, limit=5000):
+        names = []
+        for folder, _skipped, files in self._walk(self.root):
+            names += [self.relative(folder / name) for name in files]
+            if len(names) > limit:
+                break
+        return names[:limit]
+
+    def outline(self, path=".", cancel=None):
+        """Classes and functions with their line numbers, file by file."""
+        start = self.resolve(path)
+        if not start.exists():
+            raise ToolError("Not found: %s" % path)
+        lines = []
+        groups = self._walk(start) if start.is_dir() else [(start.parent, [], [start.name])]
+        for folder, _skipped, files in groups:
+            for name in files:
+                if cancel is not None:
+                    cancel.check()
+                full = folder / name
+                if full.suffix.lower() not in CODE:
+                    continue
+                try:
+                    if full.stat().st_size > MAX_SEARCH_BYTES:
+                        continue
+                    text = decode(self.resolve(full).read_bytes()).text
+                except (OSError, ToolError):
+                    continue
+                found = ["  %d: %s" % (number, line.rstrip()[:120]) for number, line in enumerate(text.split("\n"), 1)
+                         if SYMBOL.match(line[:300])]
+                lines += ["%s (%d lines)" % (self.relative(full), text.count("\n") + 1)] + found
+                if len(lines) > MAX_LIST:
+                    return "\n".join(lines[:MAX_LIST]) + "\n... more; give a subfolder or a file"
+        return "\n".join(lines) or "No code files."
 
     def read_file(self, path, start_line=1, end_line=None):
         lines = self.load(path).text.split("\n")
@@ -226,7 +270,16 @@ class Workspace:
             raise ToolError("The file changed in the meantime. Read it again first.")
         full.parent.mkdir(parents=True, exist_ok=True)
         full.write_bytes(change.after)
+        change.task = self._task
         self._undo.append(change)
+
+    def begin_task(self):
+        self._task += 1
+
+    @property
+    def task_changes(self):
+        """How many changes the newest task with changes made."""
+        return sum(change.task == self._undo[-1].task for change in self._undo) if self._undo else 0
 
     @property
     def can_undo(self):

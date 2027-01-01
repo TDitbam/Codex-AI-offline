@@ -186,5 +186,17 @@ class Storing(Base):
         self.assertEqual(store.list_sessions("X"), [])
 
 
+class Outline(unittest.TestCase):
+    def test_outline(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "a.py").write_text("class A(B):\n    async def go(self):\n        return 1\ndefault = 2\n")
+            (root / "b.ts").write_text("export default function main() {}\nconst add = (a, b) => a\nlet classy = 1\n")
+            (root / "c.txt").write_text("def no(): pass\n")
+            text = Workspace(root).outline()
+        self.assertEqual(text, "a.py (5 lines)\n  1: class A(B):\n  2:     async def go(self):\n"
+                               "b.ts (4 lines)\n  1: export default function main() {}\n  2: const add = (a, b) => a")
+
+
 if __name__ == "__main__":
     unittest.main()

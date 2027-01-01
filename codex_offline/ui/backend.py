@@ -3,7 +3,9 @@
 Worker threads never touch QML. They add events to one ordered queue that the
 GUI thread empties a few times per second, so streamed text stays cheap.
 """
+import hashlib
 import logging
+import os
 import shutil
 import subprocess
 import sys
@@ -11,7 +13,7 @@ import threading
 from collections import deque
 
 from PySide6.QtCore import Property, QObject, Qt, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QImage
 
 from .. import __version__
 from ..core.agent import Agent
@@ -22,6 +24,7 @@ from ..core.project import create_rules, rules_file, suggest_test
 from ..core.remote import PORT, Pairing, RemoteServer, own_addresses
 from ..core.store import Store, new_session
 from ..core.voice import SYSTEMS, Voice, find_cable
+from ..core import commands, worklog
 from ..core.workspace import ToolError, Workspace
 from .models import RowsModel
 from .text import Highlighter, segments
@@ -55,12 +58,13 @@ class Backend(QObject):
         self._state = {
             "version": __version__, "busy": False, "status": "", "stats": "", "online": False, "models": [],
             "model": settings["model"], "num_ctx": settings["num_ctx"], "think": settings["think"],
-            "auto_edit": settings["auto_edit"], "run_as_admin": settings["run_as_admin"],
+            "auto_edit": settings["auto_edit"], "plan_only": settings["plan_only"], "run_as_admin": settings["run_as_admin"],
             "is_admin": is_admin(), "tts_on": self._tts_on(), "tts_mic": settings["tts_mic"], "tts_note": "",
-            "contexts": list(CONTEXT_SIZES), "can_think": False,
+            "contexts": list(CONTEXT_SIZES), "can_think": False, "can_see": False, "images": [], "undo_count": 0,
             "workspace": "", "workspace_name": "", "session": "", "permission": None, "can_undo": False,
             "file": "", "file_error": "", "dirty": False,
             "plan": None, "rules": "", "test_command": "", "test_on": False, "test_suggestion": "",
+            "log_on": False, "log_file": "",
             "remote_on": False, "remote_urls": [], "remote_note": "", "remote_code": "", "remote_phones": 0,
         }
         self._remote, self._asked = None, 0
@@ -141,7 +145,7 @@ class Backend(QObject):
             if names and current not in names:
                 current = next((name for name in PREFERRED_MODELS if name in names), names[0])
                 self.setSetting("model", current)
-            self._update(online=True, models=names, can_think=self._ability("thinking"),
+            self._update(online=True, models=names, can_think=self._ability("thinking"), can_see=self._ability("vision"),
                          status="" if names else "Ollama ยังไม่มีโมเดล ต้องโหลดไว้ก่อน เช่น ollama pull qwen3.5:4b")
 
         self._background(lambda: OllamaClient(self.store.settings["url"]).models(), done)
@@ -168,14 +172,14 @@ class Backend(QObject):
     def setSetting(self, key, value):
         if key == "num_ctx":
             value = int(value)
-        elif key in ("think", "auto_edit"):
+        elif key in ("think", "auto_edit", "plan_only"):
             value = bool(value)
         elif key != "model" or not value:
             return
         self.store.set(key, value)
         self._update(**{key: value})
         if key == "model":
-            self._update(can_think=self._ability("thinking"))
+            self._update(can_think=self._ability("thinking"), can_see=self._ability("vision"))
 
     @Slot(bool)
     def setRunAsAdmin(self, wanted):
@@ -324,7 +328,7 @@ class Backend(QObject):
         self._loaded = None
         self.editorLoaded.emit("")
         self._update(workspace=root, workspace_name=self.workspace.root.name or root, file="", file_error="",
-                     dirty=False, can_undo=False, status="")
+                     dirty=False, can_undo=False, undo_count=0, images=[], status="")
         self.refreshFiles()
         self.refreshProject()
         self._show_session(new_session(root))
@@ -336,7 +340,43 @@ class Backend(QObject):
             tests = self.store.settings["tests"].get(str(self.workspace.root))
             tests = tests if isinstance(tests, dict) else {}
             self._update(rules=rules_file(self.workspace), test_command=str(tests.get("command") or ""),
-                         test_on=bool(tests.get("on") and tests.get("command")), test_suggestion=suggest_test(self.workspace))
+                         test_on=bool(tests.get("on") and tests.get("command")), test_suggestion=suggest_test(self.workspace),
+                         log_on=str(self.workspace.root) not in self.store.settings["log_off"], log_file=worklog.newest(self.workspace))
+
+    @Slot(bool)
+    def setLog(self, on):
+        if self.workspace is not None and not self._state["busy"]:
+            root = str(self.workspace.root)
+            off = [other for other in self.store.settings["log_off"] if other != root]
+            self.store.set("log_off", off if on else off + [root])
+            self._update(log_on=on)
+
+    @Slot(bool)
+    def openLog(self, memory):
+        """The newest log file, or the memory."""
+        if self.workspace is None:
+            return
+        try:
+            path = worklog.create_memory(self.workspace) if memory else worklog.newest(self.workspace)
+        except (ToolError, OSError) as error:
+            self._update(status="เปิดความจำไม่ได้: %s" % error)
+            return
+        if path:
+            self._expanded.add(worklog.FOLDER)
+            self.refreshFiles()
+            self.openFile(path)
+
+    def _write_log(self, status):
+        try:
+            path = worklog.append(self.workspace, self._messages.rows, status, self._state["model"])
+        except (ToolError, OSError) as error:
+            log.warning("Work log could not be written: %s", error)
+            self._add_row("notice", text="เขียนบันทึกงานไม่ได้: %s" % error)
+            return
+        if path:
+            self._update(log_file=path)
+            if path == self._state["file"]:
+                self._file_changed(path)
 
     @Slot(str, bool)
     def setTest(self, command, on):
@@ -427,12 +467,24 @@ class Backend(QObject):
 
     def _file_changed(self, path):
         self.refreshFiles()
-        self._update(can_undo=self.workspace.can_undo)
+        self._show_undo()
         if path == self._state["file"]:
             if self._state["dirty"]:
                 self._update(file_error="ไฟล์นี้ถูกแก้บนดิสก์ แต่คุณมีข้อความที่ยังไม่บันทึก กดโหลดใหม่เพื่อดูของล่าสุด")
             else:
                 self.openFile(path)
+
+    def _show_undo(self):
+        self._update(can_undo=self.workspace.can_undo, undo_count=self.workspace.task_changes)
+
+    @Slot()
+    def undoTask(self):
+        """Take back every change of the newest task; stops at a file that was edited since."""
+        for _change in range(self._state["undo_count"]):
+            before = self.workspace.task_changes
+            self.undo()
+            if self._state["status"] or self.workspace.task_changes >= before:
+                break
 
     @Slot()
     def undo(self):
@@ -441,8 +493,10 @@ class Backend(QObject):
         try:
             path = self.workspace.undo()
         except (ToolError, OSError) as error:
-            self._update(status=str(error), can_undo=self.workspace.can_undo)
+            self._show_undo()
+            self._update(status=str(error))
             return
+        self._update(status="")
         self._file_changed(path)
         self._add_row("tool", text="ย้อนการแก้  " + path)
         # The model must know, or it believes its change is still there.
@@ -523,35 +577,110 @@ class Backend(QObject):
         else:
             self._list_sessions()
 
+    # ----- what goes with a question -----
+
+    @Slot(str, result="QVariantList")
+    def suggest(self, text):
+        return commands.suggest(self.workspace, text) if self.workspace is not None and text[-1:].strip() else []
+
+    @Slot(result=bool)
+    def pasteImage(self):
+        """True if the clipboard held a picture; otherwise the text field pastes as usual."""
+        data = QGuiApplication.clipboard().mimeData()
+        if not data.hasImage() or data.hasText():
+            return False
+        self._add_image(QGuiApplication.clipboard().image())
+        return True
+
+    @Slot(QUrl)
+    def attachImage(self, url):
+        self._add_image(QImage(url.toLocalFile()))
+
+    def _add_image(self, image):
+        if image.isNull():
+            self._update(status="เปิดรูปนี้ไม่ได้")
+            return
+        if len(self._state["images"]) >= 3:
+            self._update(status="แนบได้ไม่เกิน 3 รูปต่อครั้ง")
+            return
+        if max(image.width(), image.height()) > 1280:
+            image = image.scaled(1280, 1280, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        folder = self.store.folder / "images"
+        temporary = folder / "new.png"
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            if not image.save(str(temporary)):
+                raise OSError("save failed")
+            path = folder / (hashlib.sha256(temporary.read_bytes()).hexdigest()[:32] + ".png")
+            os.replace(temporary, path)
+        except OSError as error:
+            self._update(status="แนบรูปไม่ได้: %s" % error)
+            return
+        if str(path) not in self._state["images"]:
+            self._update(images=self._state["images"] + [str(path)], status="" if self._state["can_see"] else
+                         "โมเดลนี้ดูรูปไม่ได้ เลือกโมเดลที่รองรับรูปก่อนส่ง")
+
+    @Slot()
+    def clearImages(self):
+        self._update(images=[], status="")
+
     # ----- asking the AI -----
 
     @Slot(str, result=bool)
     def send(self, question):
         question = question.strip()
         state = self._state
-        if not question or state["busy"] or self.workspace is None:
+        images = state["images"]
+        if not (question or images) or state["busy"] or self.workspace is None:
             return False
+        try:
+            request = commands.expand(self.workspace, question, state["num_ctx"])   # about a third of the context
+        except (ToolError, OSError) as error:
+            self._update(status=str(error))
+            return False
+        if request.kind == "help":
+            self._add_row("notice", text=commands.help_text(self.workspace))
+            return True
         if not state["online"] or not state["model"]:
             self._update(status=OFFLINE)
+            return False
+        if images and not state["can_see"]:
+            self._update(status="โมเดลนี้ดูรูปไม่ได้ เลือกโมเดลที่รองรับรูปก่อน หรือเอารูปออก")
             return False
         plan = self.session["plan"]
         if plan and plan["current"] > len(plan["steps"]):  # finished: a new task starts
             plan = self.session["plan"] = None
             self._update(plan=None)
-        self._add_row("user", text=question)
+        self._add_row("user", text=(question + "\n[แนบรูป %d รูป]" % len(images)).strip() if images else question)
+        self._update(images=[])
+        self._log_this = request.kind == "ask"
+        self.workspace.begin_task()
         history = self.session["history"]
-        history.append({"role": "user", "content": question})
+        recall = None
+        if state["log_on"]:
+            # Fixed for the whole chat: its own tasks are in the history already.
+            recall = self.session.get("recall")
+            if not isinstance(recall, dict):
+                recall = self.session["recall"] = worklog.recall(self.workspace, state["num_ctx"] // 2)
+        if request.kind == "ask":
+            history.append({"role": "user", "content": request.prompt or "(ดูรูปที่แนบ)", **({"image_files": images} if images else {})})
         self._cancel = cancel = CancelToken()
         tools = self._ability("tools")
         think = state["think"] if self._ability("thinking") else None
         agent = Agent(OllamaClient(self.store.settings["url"]), self.workspace, self._post,
                       lambda request: self._ask(request, cancel),
-                      plan, state["test_command"] if state["test_on"] else "")
+                      plan, state["test_command"] if state["test_on"] else "", recall,
+                      request.plan_only or state["plan_only"], self.session.get("summary") or "", state["can_see"])
 
         def work():
             status = ""
             try:
-                status = agent.run(history, state["model"], state["num_ctx"], cancel, think, tools, state["auto_edit"], state["file"])
+                if request.kind == "compact":
+                    if history:
+                        agent.compact(history, len(history), state["model"], state["num_ctx"], cancel, think)
+                    self._post("notice", "ย่อบทสนทนาแล้ว AI ยังจำสาระสำคัญได้" if agent.summary else "ยังไม่มีอะไรให้ย่อ")
+                else:
+                    status = agent.run(history, state["model"], state["num_ctx"], cancel, think, tools, state["auto_edit"], state["file"])
             except Cancelled:
                 status = "หยุดแล้ว"
             except OllamaUnavailable:
@@ -626,6 +755,9 @@ class Backend(QObject):
         self.session["plan"] = plan
         self._update(plan=plan)
 
+    def _on_summary(self, summary):
+        self.session["summary"] = summary
+
     def _on_notice(self, text):
         self._add_row("notice", text=text)
 
@@ -644,7 +776,10 @@ class Backend(QObject):
             self._add_row("notice", text=status)
         if status != "หยุดแล้ว":  # the user who pressed Stop knows
             self.voice.say("work_error" if status else "work_done")
-        self._update(busy=False, permission=None, status=status, can_undo=self.workspace.can_undo)
+        if self._state["log_on"] and self._log_this:
+            self._write_log(status)
+        self._update(busy=False, permission=None, status=status)
+        self._show_undo()
         self.refreshFiles()  # commands may have made files
         self._save()
 

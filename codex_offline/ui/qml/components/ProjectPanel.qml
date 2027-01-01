@@ -3,20 +3,22 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import CodexOffline
 
-// Button with a panel: the rules file and the automatic tests of this project.
+// Button with a panel: rules file, work log and automatic tests of this project.
 AppButton {
     id: button
     readonly property var s: Backend.state
     property bool wasOpen: false    // the press that closes the panel must not open it again
     signal openRules()
+    signal openLog(bool memory)
     objectName: "projectButton"
     kind: s.test_on ? "success" : "neutral"
-    label: "กติกาและเทสต์ ▾"
+    label: "โปรเจกต์ ▾"
     enabled: !!s.workspace && !s.busy
     onPressed: wasOpen = panel.visible
     onClicked: wasOpen ? panel.close() : panel.open()
 
     component Heading: Text { Layout.fillWidth: true; color: Theme.text; font.bold: true }
+    component Line: Rectangle { Layout.fillWidth: true; Layout.topMargin: 6; Layout.bottomMargin: 6; implicitHeight: 1; color: Theme.border }
     component Note: Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: Theme.smallSize }
 
     Popup {
@@ -44,7 +46,21 @@ AppButton {
                 label: button.s.rules ? "เปิดไฟล์กติกา" : "สร้างไฟล์กติกา"
                 onClicked: { panel.close(); button.openRules() }
             }
-            Rectangle { Layout.fillWidth: true; Layout.topMargin: 6; Layout.bottomMargin: 6; implicitHeight: 1; color: Theme.border }
+            Line {}
+            Heading { text: "บันทึกงานและความจำ" }
+            AppSwitch {
+                objectName: "logSwitch"
+                label: "บันทึกทุกงานลงโฟลเดอร์ ai-log"
+                checked: button.s.log_on
+                onToggled: Backend.setLog(checked)
+            }
+            Note { text: "แชทใหม่จะอ่านความจำและงานล่าสุดก่อนเริ่ม ปิดรหัสและข้อมูลส่วนตัวที่รู้จักให้อัตโนมัติ แต่ควรอ่านทวนก่อนอัปโหลด GitHub" }
+            RowLayout {
+                spacing: 8
+                AppButton { Layout.fillWidth: true; implicitHeight: 32; kind: "neutral"; label: "เปิดบันทึกล่าสุด"; enabled: !!button.s.log_file; onClicked: { panel.close(); button.openLog(false) } }
+                AppButton { Layout.fillWidth: true; implicitHeight: 32; kind: "neutral"; label: "เปิดความจำ"; onClicked: { panel.close(); button.openLog(true) } }
+            }
+            Line {}
             Heading { text: "รันเทสต์หลัง AI แก้ไฟล์" }
             TextField {
                 id: command

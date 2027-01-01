@@ -21,7 +21,7 @@ class FakeOllama:
 
             def do_GET(self):
                 self._send(200, {"models": [
-                    {"name": "coder:1b", "capabilities": ["completion", "tools"]},
+                    {"name": "coder:1b", "capabilities": ["completion", "tools", "vision"]},
                     {"name": "plain:1b", "capabilities": ["completion"]},
                     {"name": "embed:1b", "capabilities": ["embedding"]},
                     {"name": "big-cloud", "capabilities": ["completion", "tools"]},

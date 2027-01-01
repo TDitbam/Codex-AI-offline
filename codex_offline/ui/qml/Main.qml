@@ -29,6 +29,7 @@ ApplicationWindow {
     Shortcut { sequences: [StandardKey.Save]; onActivated: editor.save() }
     Shortcut { sequence: "Ctrl+N"; onActivated: Backend.newChat() }
 
+    FileDialog { id: imageDialog; title: "เลือกรูป"; nameFilters: ["รูปภาพ (*.png *.jpg *.jpeg *.bmp *.webp)"]; onAccepted: Backend.attachImage(selectedFile) }
     FolderDialog { id: folderDialog; title: "เลือกโฟลเดอร์โปรเจกต์"; onAccepted: Backend.pickWorkspace(selectedFolder) }
 
     Dialog {
@@ -95,6 +96,16 @@ ApplicationWindow {
                 }
                 AppSwitch {
                     height: Theme.controlHeight
+                    label: "วางแผนอย่างเดียว"
+                    checked: root.s.plan_only
+                    enabled: !root.s.busy
+                    onToggled: Backend.setSetting("plan_only", checked)
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
+                    ToolTip.text: "AI อ่านโค้ดและเสนอแผน แต่แก้ไฟล์และรันคำสั่งไม่ได้"
+                }
+                AppSwitch {
+                    height: Theme.controlHeight
                     label: "แก้ไฟล์โดยไม่ต้องถาม"
                     checked: root.s.auto_edit
                     enabled: !root.s.busy
@@ -114,10 +125,14 @@ ApplicationWindow {
                     ToolTip.delay: 500
                     ToolTip.text: "เปิดโปรแกรมใหม่ด้วยสิทธิ์ผู้ดูแลระบบ และขอสิทธิ์ทุกครั้งที่เปิด\nคำสั่งที่คุณอนุญาตให้ AI รันจะได้สิทธิ์ admin ด้วย"
                 }
-                ProjectPanel { onOpenRules: root.leaveFile(function() { Backend.openRules() }) }
+                ProjectPanel {
+                    onOpenRules: root.leaveFile(function() { Backend.openRules() })
+                    onOpenLog: function(memory) { root.leaveFile(function() { Backend.openLog(memory) }) }
+                }
                 RemotePanel {}
                 SystemTts {}
                 AppButton { kind: "ghost"; label: "ย้อนการแก้ล่าสุด"; enabled: root.s.can_undo && !root.s.busy; onClicked: Backend.undo() }
+                AppButton { kind: "ghost"; label: "ย้อนทั้งงาน (" + root.s.undo_count + ")"; visible: root.s.undo_count > 1; enabled: !root.s.busy; onClicked: Backend.undoTask() }
                 AppButton { kind: "ghost"; label: "เช็ก Ollama"; visible: root.s.online; onClicked: Backend.refreshModels() }
                 AppButton { kind: "cyan"; label: "เปิด Ollama"; visible: !root.s.online; onClicked: Backend.startOllama() }
             }
@@ -178,11 +193,64 @@ ApplicationWindow {
             PermissionCard { Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 8 }
 
             // ----- question -----
+            Rectangle {
+                objectName: "suggestions"
+                readonly property var found: input.activeFocus ? input.found : []
+                visible: found.length > 0
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+                Layout.bottomMargin: 6
+                implicitHeight: Math.min(choices.contentHeight, 220) + 8
+                radius: Theme.radiusSmall
+                color: Theme.surface
+                border.color: Theme.border
+                ListView {
+                    id: choices
+                    anchors.fill: parent
+                    anchors.margins: 4
+                    clip: true
+                    model: parent.found
+                    ScrollBar.vertical: ScrollBar {}
+                    delegate: Rectangle {
+                        id: choice
+                        required property var modelData
+                        required property int index
+                        width: ListView.view.width
+                        height: 28
+                        radius: 6
+                        color: over.hovered || index === 0 ? Theme.surfaceHover : "transparent"
+                        HoverHandler { id: over }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: input.take(choice.modelData.text) }
+                        Text { x: 10; height: parent.height; width: parent.width - 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                               text: choice.modelData.label + (choice.index === 0 ? "   (Tab)" : ""); textFormat: Text.PlainText; color: Theme.text }
+                    }
+                }
+            }
+            RowLayout {
+                visible: root.s.images.length > 0
+                Layout.leftMargin: 18
+                Layout.bottomMargin: 6
+                spacing: 8
+                Text { text: "แนบรูป " + root.s.images.length + " รูป"; color: root.s.can_see ? Theme.text : Theme.warning }
+                AppButton { implicitHeight: 26; kind: "ghost"; label: "เอาออก"; font.pixelSize: Theme.smallSize; onClicked: Backend.clearImages() }
+            }
             RowLayout {
                 Layout.fillWidth: true
                 Layout.leftMargin: 16
                 Layout.rightMargin: 16
                 spacing: 8
+                AppButton {
+                    Layout.alignment: Qt.AlignBottom
+                    implicitHeight: 44
+                    kind: "neutral"
+                    label: "รูป"
+                    enabled: !!root.s.workspace && !root.s.busy
+                    onClicked: imageDialog.open()
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
+                    ToolTip.text: "แนบรูป หรือกด Ctrl+V ในช่องพิมพ์เพื่อวางภาพหน้าจอ"
+                }
                 ScrollView {
                     Layout.fillWidth: true
                     Layout.preferredHeight: Math.min(Math.max(input.implicitHeight, 44), 180)
@@ -190,10 +258,13 @@ ApplicationWindow {
                     TextArea {
                         id: input
                         objectName: "questionInput"
+                        property var found: []
+                        function take(text) { input.text = text; cursorPosition = length; forceActiveFocus() }
+                        onTextChanged: found = Backend.suggest(text)
                         padding: 12
                         focus: true
                         enabled: !!root.s.workspace
-                        placeholderText: "พิมพ์งานที่อยากให้ทำ  (Enter ส่ง, Shift+Enter ขึ้นบรรทัดใหม่)"
+                        placeholderText: "พิมพ์งานที่อยากให้ทำ  (Enter ส่ง, Shift+Enter ขึ้นบรรทัดใหม่, / คำสั่ง, @ แนบไฟล์)"
                         placeholderTextColor: "#6B7482"
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.Wrap
@@ -202,6 +273,9 @@ ApplicationWindow {
                         font.pixelSize: Theme.boldSize
                         background: null
                         Keys.onPressed: function(event) {
+                            if (event.key === Qt.Key_Tab && found.length) { event.accepted = true; take(found[0].text); return }
+                            if (event.key === Qt.Key_Escape && found.length) { event.accepted = true; found = []; return }
+                            if (event.matches(StandardKey.Paste) && Backend.pasteImage()) { event.accepted = true; return }
                             if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
                                 event.accepted = true
                                 root.send()
@@ -216,7 +290,7 @@ ApplicationWindow {
                     implicitWidth: 80
                     kind: root.s.busy ? "danger" : "primary"
                     label: root.s.busy ? "หยุด" : "ส่ง"
-                    enabled: root.s.busy || (!!root.s.workspace && input.text.trim().length > 0)
+                    enabled: root.s.busy || (!!root.s.workspace && (input.text.trim().length > 0 || root.s.images.length > 0))
                     onClicked: if (root.s.busy) Backend.stop(); else root.send()
                 }
             }
