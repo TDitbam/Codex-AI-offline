@@ -24,10 +24,20 @@ ApplicationWindow {
     function send() { if (Backend.send(input.text)) { input.clear(); chat.follow = true } }
 
     onClosing: function(close) {
-        if (s.dirty) { close.accepted = false; leaveFile(function() { Backend.closeFile(); root.close() }) }
+        if (Backend.hideInstead()) { close.accepted = false; return }
+        if (s.dirty) { close.accepted = false; leaveFile(function() { Backend.closeFile(); root.close() }); return }
+        Backend.closed()
+    }
+    Connections {
+        target: Backend
+        function onSettingsRequested() { settings.open() }
+        function onExitRequested() { root.leaveFile(function() { Backend.closeFile(); root.close() }) }   // unsaved text
     }
     Shortcut { sequences: [StandardKey.Save]; onActivated: editor.save() }
     Shortcut { sequence: "Ctrl+N"; onActivated: Backend.newChat() }
+    Shortcut { sequence: "Ctrl+,"; onActivated: settings.open() }
+
+    SettingsPanel { id: settings }
 
     FileDialog { id: imageDialog; title: "เลือกรูป"; nameFilters: ["รูปภาพ (*.png *.jpg *.jpeg *.bmp *.webp)"]; onAccepted: Backend.attachImage(selectedFile) }
     FolderDialog { id: folderDialog; title: "เลือกโฟลเดอร์โปรเจกต์"; onAccepted: Backend.pickWorkspace(selectedFolder) }
@@ -43,7 +53,7 @@ ApplicationWindow {
             Text { text: "ไฟล์ " + root.s.file + " ยังไม่ได้บันทึก"; textFormat: Text.PlainText; color: Theme.text; font.pixelSize: Theme.sectionSize }
             RowLayout {
                 spacing: 8
-                AppButton { label: "กลับไปแก้ต่อ"; onClicked: unsaved.close() }
+                AppButton { label: "กลับไปแก้ต่อ"; onClicked: { unsaved.close(); Backend.stay() } }
                 AppButton { kind: "danger"; label: "ทิ้งที่แก้ไว้"; onClicked: { unsaved.close(); root.pending() } }
             }
         }
@@ -56,6 +66,7 @@ ApplicationWindow {
         Sidebar {
             SplitView.preferredWidth: 250
             SplitView.minimumWidth: 180
+            onSettings: settings.open()
             onTalk: root.leaveFile(function() { Backend.openTalk() })
             onPickFolder: root.leaveFile(function() { folderDialog.open() })
             onOpenFile: function(path) { root.leaveFile(function() { Backend.openFile(path) }) }
@@ -77,16 +88,6 @@ ApplicationWindow {
                     currentKey: root.s.model
                     enabled: root.s.models.length > 0 && !root.s.busy
                     onPicked: function(key) { Backend.setSetting("model", key) }
-                }
-                AppComboBox {
-                    width: 140
-                    items: root.s.contexts.map(function(n) { return { key: n, label: "Context " + n / 1024 + "K" } })
-                    currentKey: root.s.num_ctx
-                    enabled: !root.s.busy
-                    onPicked: function(key) { Backend.setSetting("num_ctx", key) }
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    ToolTip.text: "ยิ่งมาก AI ยิ่งจำได้ยาว แต่ใช้แรมการ์ดจอมากขึ้นและช้าลง"
                 }
                 AppSwitch {
                     height: Theme.controlHeight
@@ -114,20 +115,6 @@ ApplicationWindow {
                     enabled: !root.s.busy
                     onToggled: Backend.setSetting("auto_edit", checked)
                 }
-                AppSwitch {
-                    objectName: "adminSwitch"
-                    height: Theme.controlHeight
-                    label: "สิทธิ์ admin"
-                    checked: root.s.run_as_admin
-                    enabled: !root.s.busy && !root.s.dirty
-                    onToggled: {
-                        Backend.setRunAsAdmin(checked)
-                        checked = Qt.binding(function() { return root.s.run_as_admin })  // refused: back to off
-                    }
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    ToolTip.text: "เปิดโปรแกรมใหม่ด้วยสิทธิ์ผู้ดูแลระบบ และขอสิทธิ์ทุกครั้งที่เปิด\nคำสั่งที่คุณอนุญาตให้ AI รันจะได้สิทธิ์ admin ด้วย"
-                }
                 ImagePanel {}
                 WebPanel {}
                 LibraryPanel {}
@@ -141,7 +128,6 @@ ApplicationWindow {
                 SystemTts {}
                 AppButton { kind: "ghost"; label: "ย้อนการแก้ล่าสุด"; visible: !root.s.talk; enabled: root.s.can_undo && !root.s.busy; onClicked: Backend.undo() }
                 AppButton { kind: "ghost"; label: "ย้อนทั้งงาน (" + root.s.undo_count + ")"; visible: root.s.undo_count > 1; enabled: !root.s.busy; onClicked: Backend.undoTask() }
-                AppButton { kind: "ghost"; label: "เช็ก Ollama"; visible: root.s.online; onClicked: Backend.refreshModels() }
                 AppButton { kind: "cyan"; label: "เปิด Ollama"; visible: !root.s.online; onClicked: Backend.startOllama() }
             }
             Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }

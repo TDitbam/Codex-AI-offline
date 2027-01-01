@@ -487,6 +487,130 @@ class Window(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(len(found), 1)
 
+    def test_settings_version_and_update(self):
+        from codex_offline import __version__
+        from codex_offline.core import update
+        from codex_offline.core.workspace import ToolError
+        self.assertIn(__version__, self.item("sidebarVersion").property("text"))
+        self.item("settingsButton").clicked.emit()
+        self.wait(lambda: self.item("settingsPanel").property("opened"))
+        self.assertIn(__version__, self.item("versionText").property("text"))
+        button, state = self.item("updateButton"), lambda: self.backend.state["update"]
+        for answer, expected in ((ToolError("no net"), "error"), (None, "latest"), ((__version__, update.PAGE), "latest"), (("99.0.0", update.PAGE + "/tag/v99.0.0"), "new")):
+            with self.subTest(expected), mock.patch.object(update, "newest", side_effect=[answer]):
+                button.clicked.emit()
+                self.assertEqual(state(), "checking")
+                self.wait(lambda: state() != "checking")
+                self.assertEqual(state(), expected)
+        self.assertIn("99.0.0", self.item("updateNote").property("text"))
+        self.assertIn("มีรุ่นใหม่", self.item("sidebarVersion").property("text"))
+        with mock.patch("codex_offline.ui.backend.QDesktopServices.openUrl") as opened:
+            button.clicked.emit()
+            self.assertEqual(opened.call_args.args[0].toString(), update.PAGE + "/tag/v99.0.0")
+        self.backend._update(update="", update_note="")
+        self.item("settingsPanel").setProperty("visible", False)
+
+    def test_tray(self):
+        from PySide6.QtGui import QGuiApplication
+        from codex_offline.ui import tray as module
+        with mock.patch.object(module.QSystemTrayIcon, "isSystemTrayAvailable", return_value=True), mock.patch.object(module.QSystemTrayIcon, "showMessage") as told, \
+                mock.patch("codex_offline.ui.backend.QGuiApplication.quit") as leave:
+            tray = module.Tray(self.backend, self.window)
+            try:
+                self.window.close()
+                self.assertFalse(self.window.isVisible())
+                leave.assert_not_called()
+                told.assert_called_once()
+                self.ask({"calls": [call("write_file", path="a.py", content="x = 5\n")]}, {"text": "ok"})
+                self.wait(lambda: self.backend.state["permission"])
+                self.assertEqual(told.call_args.args[0], "AI ขออนุญาต")
+                tray.refresh()
+                self.assertTrue(tray._stop.isEnabled())
+                self.assertFalse(tray._new.isEnabled())
+                self.backend.answer(True)
+                self.idle()
+                self.assertEqual(told.call_args.args[0], "AI ทำงานเสร็จแล้ว")
+                tray._switches["web_toggle"].trigger()
+                self.assertTrue(self.backend.state["web"])
+                tray._switches["web_toggle"].trigger()
+                tray.restore()
+                self.assertTrue(self.window.isVisible())
+                # Leaving with unsaved text asks first.
+                self.backend.openFile("a.py")
+                self.item("editorArea").setProperty("text", "mine")
+                self.wait(lambda: self.backend.state["dirty"])
+                self.backend.requestExit()
+                leave.assert_not_called()
+                self.backend.stay()
+                self.assertTrue(self.window.property("pending"))
+                self.backend.closeFile()
+                self.backend.requestExit()
+                leave.assert_called_once()
+            finally:
+                tray.close()
+                self.backend.stay()
+                self.backend.set_tray(False)
+                QGuiApplication.setQuitOnLastWindowClosed(True)
+                for signal in (self.backend.showRequested, self.backend.hideRequested, self.backend.toggleRequested, self.backend.notified):
+                    signal.disconnect()
+                self.window.show()
+        self.problems.found[:] = [text for text in self.problems.found if "raise()" not in text]       # there is no real screen here
+        for popup in self.window.findChildren(QObject):
+            if popup.inherits("QQuickDialog"):
+                popup.setProperty("visible", False)
+
+    def test_keys(self):
+        with mock.patch.object(self.backend, "_listener") as listener:
+            listener.set.return_value = set()
+            self.assertEqual(self.backend.setKey("web_toggle", "ctrl+alt+w"), "")
+            listener.set.assert_called_with({"web_toggle": "Ctrl+Alt+W"})
+            self.assertIn("ค้นเว็บ", self.backend.setKey("ai_stop", "Ctrl+Alt+W"))
+            self.assertTrue(self.backend.setKey("ai_stop", "Ctrl+C"))
+            self.assertEqual(self.store.settings["keys"], {"web_toggle": "Ctrl+Alt+W"})
+            self.backend.setCapturing(True)
+            listener.set.assert_called_with({})
+            self.backend._on_key("web_toggle")
+            self.assertFalse(self.backend.state["web"])
+            self.backend.setCapturing(False)
+            listener.set.return_value = {"web_toggle"}
+            self.backend._register_keys()
+            self.assertEqual(self.backend.state["keys_refused"], ["web_toggle"])
+            listener.set.return_value = set()
+            self.backend._on_key("web_toggle")
+            self.assertTrue(self.backend.state["web"])
+            self.backend._on_key("web_toggle")
+            self.assertEqual(self.backend.setKey("web_toggle", ""), "")
+            self.assertEqual(self.backend.state["keys"], {})
+        self.assertEqual(self.backend.readKeys(0x41, 0x04000000 | 0x08000000, 0), {"hotkey": "Ctrl+Alt+A", "error": ""})
+        self.assertTrue(self.backend.readKeys(0x41, 0, 0)["error"])
+
+    def test_daily_update_check(self):
+        from codex_offline.core import update
+        self.store.set("update_last", "")
+        with mock.patch.object(update, "newest", side_effect=OSError("no net")) as asked:
+            self.backend.check_update_daily()
+            asked.assert_not_called()       # off until the user turns it on
+            self.backend.setSetting("update_auto", True)
+            try:
+                self.backend.check_update_daily()
+                self.wait(lambda: self.backend.state["update"] != "checking")
+                self.assertEqual((asked.call_count, self.backend.state["update"]), (1, ""))      # quiet, and tried again next time
+                asked.side_effect = [None]
+                self.backend.check_update_daily()
+                self.wait(lambda: self.backend.state["update"] != "checking")
+                self.backend.check_update_daily()
+                self.assertEqual(asked.call_count, 2)       # once a day
+            finally:
+                self.backend.setSetting("update_auto", False)
+                self.backend._update(update="", update_note="")
+
+    def test_ollama_address(self):
+        self.backend.setOllamaUrl("http://example.com:11434")
+        self.assertTrue(self.backend.state["url_note"])
+        self.assertEqual(self.store.settings["url"], self.fake.url)
+        self.backend.setOllamaUrl(self.fake.url.replace("http://", "") + "/")
+        self.assertEqual((self.backend.state["url"], self.backend.state["url_note"]), (self.fake.url, ""))
+
     def test_hooks(self):
         self.backend.setHooks("Add-Content -LiteralPath {file} -Value '# formatted'", "echo finished > done.txt")
         self.backend.setSetting("auto_edit", True)

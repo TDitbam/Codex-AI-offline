@@ -11,14 +11,18 @@ from PySide6.QtNetwork import QNetworkAccessManager, QNetworkProxy
 from PySide6.QtQml import QQmlApplicationEngine, QQmlNetworkAccessManagerFactory, qmlRegisterSingletonInstance
 from PySide6.QtQuick import QQuickWindow, QSGRendererInterface
 from PySide6.QtQuickControls2 import QQuickStyle
+from PySide6.QtWidgets import QApplication
 
 from ..core.elevation import FLAG, is_admin, start_as_admin
 from ..core.store import Store, data_dir
 from ..core.remote import PAGES, WEB
+from ..core.single import Single
 from ..core.voice import CLIPS, PHRASES, SYSTEMS
 from .backend import Backend
+from .tray import Tray
 
 QML_DIR = Path(__file__).parent / "qml"
+APP_ID = "TDitbam.CodexAIOffline"      # the same in installer_script.iss
 log = logging.getLogger("codex")
 
 
@@ -54,7 +58,11 @@ def create(argv, store=None):
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     # Same as Streamer Suite: native menus crash with a Qt Quick window on Qt 6.10.
     native = os.name == "nt" and not os.environ.get("QT_QPA_PLATFORM")
-    app = QGuiApplication.instance() or QGuiApplication(argv + (["-platform", "windows:menus=none"] if native else []))
+    if native:
+        # Without a name of its own, Windows shows the icon of Python in the taskbar.
+        import ctypes
+        ctypes.WinDLL("shell32").SetCurrentProcessExplicitAppUserModelID(ctypes.c_wchar_p(APP_ID))
+    app = QGuiApplication.instance() or QApplication(argv + (["-platform", "windows:menus=none"] if native else []))
     app.setApplicationName("Codex AI Offline")
     app.setWindowIcon(QIcon(str(Path(__file__).parent / "icon.ico")))
     font = QFont(["Segoe UI", "Leelawadee UI"])
@@ -90,6 +98,8 @@ def self_test(report, folder):
             app.processEvents()
             time.sleep(0.01)
         window = engine.rootObjects()[0]
+        tray = Tray(backend, window)
+        result["tray"] = tray.icon is not None
         result["models"] = backend.state["models"]
         result["screenshot"] = window.grabWindow().save(str(Path(folder) / "window.png"))
         result["command"] = Workspace(folder).run_command("Get-ChildItem env: | ForEach-Object { $_.Name + '=' + $_.Value }")
@@ -98,6 +108,8 @@ def self_test(report, folder):
         result["admin"] = is_admin()
         result["frozen"] = bool(getattr(sys, "frozen", False))
         result["ok"] = result["screenshot"] and result["clips"] and result["web"] and result["command"][0] == 0
+        tray.close()
+        backend.set_tray(False)
         window.close()
         del engine
     except Exception:
@@ -123,13 +135,25 @@ def main():
     store = Store()
     if hand_over(store, sys.argv[1:]):
         return 0
+    single = Single(data_dir())
+    found = single.take(10 if FLAG in sys.argv else 0)      # the copy that asked for admin rights is still closing
+    if found != "first":
+        if found == "refused":
+            import ctypes
+            ctypes.WinDLL("user32").MessageBoxW(None, "โปรแกรมเปิดอยู่แล้วด้วยสิทธิ์ admin เปิดได้จากไอคอนข้างนาฬิกา", "Codex AI Offline", 0x40)
+        return 0
     app, engine, backend = create(sys.argv, store)
+    tray = Tray(backend, engine.rootObjects()[0])
+    single.listen(lambda: backend._post("call", backend.showRequested.emit))
     backend.voice.say("app_admin" if is_admin() else "app_ready")
     backend.refreshModels()
+    backend.check_update_daily()
     if store.settings["remote"]:
         backend.setRemote(True)
     try:
         return app.exec()
     finally:
+        tray.close()
+        single.close()
         backend.shutdown()
         del engine  # before the backend, or bindings complain

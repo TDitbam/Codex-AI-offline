@@ -1,4 +1,4 @@
-# Codex AI Offline 0.7.0 | เอกสารเชิงลึกสำหรับ AI
+# Codex AI Offline 0.8.0 | เอกสารเชิงลึกสำหรับ AI
 
 เอกสารนี้ทำให้ AI เช่น Google Gemini และ NotebookLM เข้าใจโปรแกรมสามด้าน คือวิธีใช้ กลไกข้างใน และการไล่แก้ปัญหา ภาคผนวกท้ายไฟล์สร้างจากโค้ดด้วย `tools/make_llm_doc.py` ถ้าใส่ใน NotebookLM ให้ลบฉบับเก่าออกก่อน
 
@@ -27,6 +27,8 @@
 | `/commit` จะ commit ให้ | แค่ร่างข้อความ |
 | `ai-log` ปลอดภัยพอให้อัปโหลดได้เลย | ปิดข้อมูลลับได้เฉพาะรูปแบบที่รู้จัก ต้องอ่านทวนก่อน |
 | ใช้มือถือสั่งงานจากนอกบ้านได้ | ไม่ได้ รับเฉพาะเครือข่ายส่วนตัว |
+| กดปิดหน้าต่างแล้วโปรแกรมปิด | ไม่ โปรแกรมทำงานต่อข้างนาฬิกา ออกจริงที่เมนูคลิกขวาของไอคอน หรือปิดระบบนี้ในหน้าตั้งค่า |
+| โปรแกรมอัปเดตตัวเองได้ | ไม่ได้ แค่บอกว่ามีรุ่นใหม่แล้วเปิดหน้าดาวน์โหลด |
 | System TTS กับการอ่านคำตอบเป็นเรื่องเดียวกัน | เป็นคนละสวิตช์ในแผงเดียวกัน System TTS คือเสียงแจ้งเตือนสั้น ๆ ส่วนการอ่านคำตอบใช้เสียงของ Windows หรือของมือถือ |
 
 ## 1. ภาพรวม
@@ -41,7 +43,7 @@
 
 1. ติดตั้ง Ollama แล้วโหลดโมเดลที่ใช้เครื่องมือได้ (ลองแล้ว: `gemma4:12b`, `qwen3.5:4b`)
 2. เปิดโปรแกรม กดปุ่ม **โปรเจกต์** ทางซ้าย เลือกโฟลเดอร์
-3. เลือกโมเดลและ Context ที่แถบบน
+3. เลือกโมเดลที่แถบบน ส่วน Context อยู่ในหน้า **ตั้งค่า**
 4. พิมพ์งานแล้วกด Enter (Shift+Enter ขึ้นบรรทัดใหม่)
 5. เมื่อมีการ์ดขออนุญาต อ่านส่วนที่จะแก้หรือคำสั่ง แล้วเลือกอนุญาตหรือไม่
 
@@ -87,7 +89,7 @@
 
 ### 3.8 สิทธิ์ admin และ System TTS
 
-- **สิทธิ์ admin** ปิดไว้ตั้งแต่แรก ถ้าเปิด คำสั่งของ AI ที่อนุญาตจะได้สิทธิ์ admin ด้วย
+- **สิทธิ์ admin** อยู่ในหน้า **ตั้งค่า** ปิดไว้ตั้งแต่แรก ถ้าเปิด คำสั่งของ AI ที่อนุญาตจะได้สิทธิ์ admin ด้วย
 - **System TTS** ไฟล์เสียงมากับโปรแกรม เปิดปิดแยก 4 ระบบ และส่งเข้าไมค์ผ่าน VB-CABLE ได้ ในแอปอื่นให้เลือกไมค์เป็น CABLE Output
 
 ### 3.9 แชททั่วไป
@@ -152,6 +154,19 @@
 - ไม่เก็บ: หน้าที่ต้องล็อกอิน, หน้าที่ต้องใช้ JavaScript, PDF, ลิงก์ที่มี `?`
 - คลังตอบได้เฉพาะเรื่องที่เคยเก็บ และข้อมูลอาจเก่า ทุกผลมีวันที่เก็บ
 
+### 3.16 ตั้งค่า เวอร์ชัน และอัปเดต
+
+- ปุ่ม **ตั้งค่า** ล่างซ้าย หรือ Ctrl+, เลขเวอร์ชันอยู่ข้างปุ่มนี้และในหน้าตั้งค่า
+- **ตรวจอัปเดต** ถาม GitHub Releases เมื่อกด หรือวันละครั้งตอนเปิดโปรแกรมถ้าเปิดสวิตช์ (ปิดไว้ตั้งแต่แรก) ไม่ส่งแชทหรือไฟล์ ไม่ดาวน์โหลดและไม่ติดตั้งเอง
+- ที่อยู่ Ollama แก้ได้ แต่รับเฉพาะเครื่องนี้
+
+### 3.17 ไอคอนข้างนาฬิกาและคีย์ลัด
+
+- ปิดหน้าต่างแล้วโปรแกรมทำงานต่อ (เปิดไว้ตั้งแต่แรก) คลิกไอคอนเพื่อเปิดกลับ คลิกขวาเพื่อสั่งงาน เปิดปิดระบบ หรือออก ถ้ามีไฟล์ที่ยังไม่บันทึกจะถามก่อนออก
+- แจ้งเตือนของ Windows ขึ้นเมื่อ AI ขออนุญาตหรือทำงานเสร็จ เฉพาะตอนที่ไม่ได้อยู่หน้าโปรแกรม
+- คีย์ลัด 8 คำสั่ง กดได้จากทุกโปรแกรม ตั้งแต่แรกยังไม่ได้ตั้ง ต้องมี Ctrl, Alt หรือ Win ยกเว้น F1-F24 ไม่มีคีย์สำหรับอนุญาตคำสั่งของ AI โดยตั้งใจ
+- โฟลเดอร์ข้อมูลหนึ่งชุดเปิดได้หนึ่งโปรแกรม เปิดซ้ำจะเรียกหน้าต่างเดิม
+
 ## 4. กลไกข้างใน
 
 ```text
@@ -181,7 +196,7 @@ core/workspace.py         ไฟล์และคำสั่ง
 
 | อาการ | ดูอะไร |
 |---|---|
-| ติดต่อ Ollama ไม่ได้ | เปิด Ollama แล้วกด **เช็ก Ollama** |
+| ติดต่อ Ollama ไม่ได้ | กด **เปิด Ollama** ที่แถบบน หรือกด **เช็กอีกครั้ง** ในหน้าตั้งค่า |
 | ไม่มีโมเดลให้เลือก | ยังไม่ได้โหลดโมเดล หรือมีแต่โมเดล cloud ซึ่งถูกซ่อน |
 | AI ตอบแต่ไม่แก้ไฟล์ | โมเดลไม่รองรับเครื่องมือ หรือเปิด "วางแผนอย่างเดียว" อยู่ |
 | ส่งรูปไม่ได้ | โมเดลไม่มี vision |
@@ -192,6 +207,8 @@ core/workspace.py         ไฟล์และคำสั่ง
 | สั่งสร้างรูปแล้ว AI แค่ตอบเป็นข้อความ | โมเดลไม่รองรับเครื่องมือ หรือปุ่ม "สร้างรูป" ยังไม่เป็นสีเขียว |
 | อ่านภาษาไทยไม่ออกเสียง | เพิ่มเสียงไทยใน Windows จากปุ่มในแผง System TTS |
 | มือถือเปิดหน้าไม่ได้ | ต้องอยู่ Wi-Fi เดียวกัน และดู Windows Firewall |
+| หาหน้าต่างไม่เจอ | คลิกไอคอนข้างนาฬิกา อาจอยู่ในลูกศร ^ หรือเปิดโปรแกรมซ้ำ |
+| คีย์ลัดกดไม่ติด | โปรแกรมอื่นใช้คีย์ชุดนั้นอยู่ หน้าตั้งค่าจะบอก |
 | หน้าจอผิดปกติ | เปิดด้วย `--graphics=software` |
 | อื่น ๆ | ดู `app.log` |
 
@@ -209,7 +226,7 @@ core/workspace.py         ไฟล์และคำสั่ง
 
 1. แก้ให้น้อยที่สุด และเพิ่มเทสต์ให้พฤติกรรมใหม่
 2. ห้ามแตะหน้าจอจากเธรดทำงาน ให้ส่งเหตุการณ์ผ่าน `Backend._post`
-3. ไม่เพิ่มการต่อเน็ต ยกเว้นการดาวน์โหลดโมเดลรูปที่ผู้ใช้กดเอง การค้นเว็บที่ผู้ใช้เปิดสวิตช์เอง และการเก็บเว็บที่ผู้ใช้กดเอง
+3. ไม่เพิ่มการต่อเน็ต ยกเว้นการดาวน์โหลดโมเดลรูปที่ผู้ใช้กดเอง การค้นเว็บที่ผู้ใช้เปิดสวิตช์เอง การเก็บเว็บที่ผู้ใช้กดเอง และการตรวจอัปเดตที่ผู้ใช้กดหรือเปิดสวิตช์เอง
 4. คำสั่งของ AI ต้องถามผู้ใช้เสมอ
 5. ห้ามใส่รหัส อีเมล หรือ IP จริงในโค้ดและเอกสาร
 6. ก่อนออก Release ให้รัน `tools/make_llm_doc.py` ปรับเอกสารนี้ และร่าง `RELEASE_DRAFT_TH.md`
@@ -278,6 +295,11 @@ core/workspace.py         ไฟล์และคำสั่ง
 | `web` | `false` |
 | `web_key` | `""` |
 | `library` | `true` |
+| `update_auto` | `false` |
+| `update_last` | `""` |
+| `to_tray` | `true` |
+| `notify` | `true` |
+| `keys` | `{}` |
 
 ## ภาคผนวก ง. ประโยคของ System TTS
 
@@ -304,6 +326,7 @@ core/workspace.py         ไฟล์และคำสั่ง
 | `codex_offline/core/complete.py` | Code completion in the editor: what belongs at the cursor. | clean, complete |
 | `codex_offline/core/elevation.py` | Running the app with administrator rights. Windows asks the user (UAC), not us. | is_admin, command, start_as_admin |
 | `codex_offline/core/git.py` | Git for the project: reading uncommitted changes, and the branch of the loop. | find_git, start_branch, ignored, commit, changes |
+| `codex_offline/core/hotkeys.py` | Keyboard keys that work in every program (RegisterHotKey). From Streamer Suite. | tidy, problem, codes, key_name, HotkeyListener |
 | `codex_offline/core/images.py` | Making pictures on this PC with stable-diffusion.cpp and the Z-Image-Turbo model. | engine, model_folder, missing, fetch, download, draw, new_name |
 | `codex_offline/core/library.py` | Web pages kept on this PC and found again without internet. | Library, collect |
 | `codex_offline/core/loop.py` | The AI improves a project by itself, round after round, until the user turns it off. | Broken, guard, past, tasks_in, verdict, Loop, keep_awake |
@@ -313,8 +336,10 @@ core/workspace.py         ไฟล์และคำสั่ง
 | `codex_offline/core/project.py` | What a project tells the AI: its rules file, and a guess of its test command. | rules_file, read_rules, create_rules, hook_command, suggest_test |
 | `codex_offline/core/remote.py` | Remote control from a phone on the same home network, as a small web page. | home_address, own_addresses, digest, Pairing, RemoteServer |
 | `codex_offline/core/semantic.py` | Finding code by meaning, with an embedding model of Ollama. The index stays on this PC. | Index |
+| `codex_offline/core/single.py` | One running copy for each data folder: a second start only brings the first window back. | Single |
 | `codex_offline/core/speech.py` | Reads the AI's answers aloud with the voices of Windows. Nothing here uses the internet. | has_thai, pieces, Reader |
 | `codex_offline/core/store.py` | Settings and saved chats: JSON files in %APPDATA%\Codex-AI-offline. | data_dir, Store, new_session |
+| `codex_offline/core/update.py` | Asks GitHub whether a newer version was released. It never downloads or installs anything. | number, newest, is_newer |
 | `codex_offline/core/voice.py` | System TTS: short spoken notices, so the user need not watch the window. | find_cable, play, Voice |
 | `codex_offline/core/web.py` | Our own web search: asks several open sources at once and ranks the answers, without an account. | public_address, fetch, decode, readable, mwmbl, wikipedia, stackoverflow, github, hackernews, topic, news, ollama, words_of, pieces_of, likeness, part_of, rank, Web, lock_key, unlock_key |
 | `codex_offline/core/worklog.py` | The project's work log and memory: Markdown files that people, Git and the AI can read. | clean, record, today, append, newest, recall, note, create_memory |
@@ -323,3 +348,4 @@ core/workspace.py         ไฟล์และคำสั่ง
 | `codex_offline/ui/backend.py` | Everything QML talks to: chat, project files, editor, settings. | Backend |
 | `codex_offline/ui/models.py` | List model for QML views, based on Streamer Suite's gui/qt/models.py. | RowsModel |
 | `codex_offline/ui/text.py` | Chat text for QML: split into prose and code, and colour code. | safe_markdown, segments, Highlighter |
+| `codex_offline/ui/tray.py` | The icon beside the clock, like the one of Streamer Suite: the app goes on working while its window is hidden. | Tray |

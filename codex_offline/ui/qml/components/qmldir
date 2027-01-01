@@ -15,3 +15,5 @@ LibraryPanel 1.0 LibraryPanel.qml
 PlanCard 1.0 PlanCard.qml
 ProjectPanel 1.0 ProjectPanel.qml
 RemotePanel 1.0 RemotePanel.qml
+SettingsPanel 1.0 SettingsPanel.qml
+HotkeyField 1.0 HotkeyField.qml

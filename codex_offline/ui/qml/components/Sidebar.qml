@@ -9,6 +9,7 @@ Rectangle {
     readonly property var s: Backend.state
     signal pickFolder()
     signal talk()
+    signal settings()
     signal openFile(string path)
     color: Theme.sidebar
 
@@ -134,6 +135,20 @@ Rectangle {
                     color: file.folder ? Theme.text : "#C4CCD8"
                 }
             }
+        }
+
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
+        RowLayout {
+            Layout.fillWidth: true
+            Text {
+                objectName: "sidebarVersion"
+                Layout.fillWidth: true
+                text: "v" + side.s.version + (side.s.update === "new" ? "  มีรุ่นใหม่" : "")
+                color: side.s.update === "new" ? Theme.styleForeground("success") : Theme.muted
+                font.pixelSize: Theme.smallSize
+                elide: Text.ElideRight
+            }
+            AppButton { objectName: "settingsButton"; implicitHeight: 30; kind: side.s.update === "new" ? "success" : "neutral"; label: "ตั้งค่า"; onClicked: side.settings() }
         }
     }
 }

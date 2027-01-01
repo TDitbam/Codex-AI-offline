@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 from collections import deque
+from datetime import date
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QStandardPaths, Qt, QTimer, QUrl, Signal, Slot
@@ -18,10 +19,11 @@ from PySide6.QtGui import QDesktopServices, QGuiApplication, QImage
 
 from .. import __version__
 from ..core.agent import Agent, tool_of
+from ..core import hotkeys
 from ..core.complete import complete
 from ..core.elevation import is_admin, start_as_admin
 from ..core.loop import KEPT, NOTHING, UNDONE, Broken, Loop, keep_awake
-from ..core.ollama import CancelToken, Cancelled, OllamaClient, OllamaError, OllamaUnavailable
+from ..core.ollama import CancelToken, Cancelled, OllamaClient, OllamaError, OllamaUnavailable, parse_url
 from ..core.process import NO_WINDOW, popen
 from ..core.mcp import Servers, create_config
 from ..core.project import create_rules, hook_command, rules_file, suggest_test
@@ -32,7 +34,7 @@ from ..core.speech import Reader, has_thai
 from ..core.store import Store, new_session
 from ..core.voice import SYSTEMS, Voice, find_cable
 from ..core.web import Web, lock_key, unlock_key
-from ..core import commands, images, worklog
+from ..core import commands, images, update, worklog
 from ..core.workspace import ToolError, Workspace
 from .models import RowsModel
 from .text import Highlighter, segments
@@ -44,6 +46,10 @@ LOOP_ROWS = 20      # rounds of the loop in one chat: a whole night in one would
 CONTEXT_SIZES = (8192, 16384, 32768, 65536, 131072)
 PREFERRED_MODELS = ("qwen3.5:4b",)
 THAI_VOICE = "เครื่องนี้ยังไม่มีเสียงไทย จึงอ่านได้แค่ภาษาอังกฤษ"
+# What keys can do everywhere. Allowing the AI something is left out on purpose: that needs a look at the window.
+KEY_ACTIONS = {"app_show": "แสดง / ซ่อนหน้าต่าง", "chat_new": "แชทใหม่", "ai_stop": "หยุด AI", "read_stop": "หยุดอ่านออกเสียง",
+               "read_toggle": "อ่านคำตอบออกเสียง เปิด / ปิด", "web_toggle": "ค้นเว็บ เปิด / ปิด", "tts_toggle": "เสียงแจ้งเตือน เปิด / ปิด",
+               "remote_toggle": "สั่งงานจากมือถือ เปิด / ปิด"}
 OFFLINE = "ติดต่อ Ollama ไม่ได้ กด \"เปิด Ollama\" หรือเปิดโปรแกรม Ollama เอง"
 
 
@@ -51,6 +57,12 @@ class Backend(QObject):
     stateChanged = Signal()
     editorLoaded = Signal(str)      # new text for the editor
     codeSuggested = Signal(str)     # what could be typed at the cursor
+    showRequested = Signal()        # these five are for the icon beside the clock and for QML
+    hideRequested = Signal()
+    toggleRequested = Signal()
+    settingsRequested = Signal()
+    exitRequested = Signal()
+    notified = Signal(str, str)
     _wake = Signal()
 
     def __init__(self, store=None, parent=None):
@@ -70,7 +82,7 @@ class Backend(QObject):
         self.reader, self._download = Reader(), None
         self.mcp, self._embedder = Servers(self.store.folder / "mcp.json"), ""
         self._completing, self._complete_number = None, 0
-        self._loop, self._web = None, None
+        self._loop, self._web, self._update_page = None, None, update.PAGE
         self.library, self._collecting = Library(self.store.folder / "library.db"), None
         self._reached = None    # was Ollama there at the last look?
         self._state = {
@@ -89,9 +101,15 @@ class Backend(QObject):
             "hook_edit": "", "hook_done": "", "loop": "off", "loop_goal": "", "loop_note": "", "loop_partner": settings["loop_partner"], "loop_partners": [],
             "web": settings["web"], "web_key": bool(settings["web_key"]),
             "library": settings["library"], "library_pages": 0, "library_sites": [], "library_limits": list(LIMITS), "collect": "off", "collect_note": "",
+            "to_tray": settings["to_tray"], "notify": settings["notify"], "tray": False, "keys": {}, "keys_refused": [],
+            "url": settings["url"], "url_note": "", "data_folder": str(self.store.folder),
+            "update": "", "update_note": "", "update_auto": settings["update_auto"],     # "" | checking | new | latest | error
             "draw": "engine", "draw_percent": 0, "draw_note": "", "draw_size": "%.1f" % (images.TOTAL / 1e9),
         }
         self._remote, self._asked = None, 0
+        self._leaving, self._capturing = False, False
+        self._listener = hotkeys.HotkeyListener(lambda name: self._post("key", name))
+        self._register_keys()
         self.pairing = Pairing([phone for phone in settings["remote_phones"] if isinstance(phone, str)],
                                lambda: self._post("phones"))
         self._show_phones()
@@ -220,7 +238,7 @@ class Backend(QObject):
     def setSetting(self, key, value):
         if key == "num_ctx":
             value = int(value)
-        elif key in ("think", "auto_edit", "plan_only", "autocomplete", "mcp", "web", "library"):
+        elif key in ("think", "auto_edit", "plan_only", "autocomplete", "mcp", "web", "library", "update_auto", "to_tray", "notify"):
             value = bool(value)
         elif key != "model" or not value:
             return
@@ -232,6 +250,170 @@ class Backend(QObject):
         elif key == "mcp" and not value and not self._state["busy"]:
             self.mcp.close()
             self._update(mcp_note="")
+
+    @Slot(str)
+    def setOllamaUrl(self, url):
+        """Only an address on this PC is taken; the same address just looks again."""
+        if self._state["busy"]:
+            return
+        try:
+            host, port = parse_url(url)
+        except ValueError as error:
+            self._update(url_note=str(error))
+            return
+        url = "http://%s:%d" % ("[%s]" % host if ":" in host else host, port)
+        self.store.set("url", url)
+        self._update(url=url, url_note="")
+        self.refreshModels()
+
+    @Slot()
+    def openDataFolder(self):
+        self.store.folder.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.store.folder)))
+
+    # ----- beside the clock -----
+
+    def set_tray(self, there):
+        self._update(tray=there)
+
+    @Slot(result=bool)
+    def hideInstead(self):
+        """The window is being closed: True when it only hides and the work goes on."""
+        if self._leaving or not self._state["tray"] or not self._state["to_tray"]:
+            return False
+        self.hideRequested.emit()
+        return True
+
+    @Slot()
+    def requestExit(self):
+        """Really end the app; unsaved text is asked about first."""
+        self._leaving = True
+        if self._state["dirty"]:
+            self.showRequested.emit()
+            self.exitRequested.emit()
+        else:
+            QGuiApplication.quit()
+
+    @Slot()
+    def stay(self):
+        self._leaving = False
+
+    @Slot()
+    def closed(self):
+        if self._state["tray"]:     # with the icon, Qt does not end the app by itself
+            QGuiApplication.quit()
+
+    # ----- keys that work everywhere -----
+
+    keyActions = Property("QVariantList", lambda self: [{"key": key, "title": title} for key, title in KEY_ACTIONS.items()], constant=True)
+
+    def _register_keys(self):
+        saved = {action: hotkeys.tidy(keys) for action, keys in self.store.settings["keys"].items() if action in KEY_ACTIONS}
+        keys = {action: value for action, value in saved.items() if value and not hotkeys.problem(value)}
+        refused = self._listener.set({} if self._capturing else keys)
+        self._update(keys=keys, **({} if self._capturing else {"keys_refused": sorted(refused)}))
+
+    @Slot(bool)
+    def setCapturing(self, on):
+        """A field reads keys: release ours, so that they can be pressed there."""
+        if on != self._capturing:
+            self._capturing = on
+            self._register_keys()
+
+    @Slot(int, int, int, result="QVariantMap")
+    def readKeys(self, key, modifiers, scan_code):
+        """The pressed combination; both texts are empty while only Ctrl, Alt... is down."""
+        name = hotkeys.key_name(scan_code) if scan_code else chr(key) if 0x30 <= key <= 0x5A else ""
+        if not name:
+            waiting = key in (Qt.Key.Key_Control, Qt.Key.Key_Alt, Qt.Key.Key_AltGr, Qt.Key.Key_Shift, Qt.Key.Key_Meta)
+            return {"hotkey": "", "error": "" if waiting else "ใช้ปุ่มนี้ไม่ได้"}
+        held = [text for text, flag in (("Ctrl", Qt.KeyboardModifier.ControlModifier), ("Alt", Qt.KeyboardModifier.AltModifier),
+                                        ("Shift", Qt.KeyboardModifier.ShiftModifier), ("Win", Qt.KeyboardModifier.MetaModifier)) if modifiers & flag.value]
+        keys = hotkeys.tidy("+".join([*held, name]))
+        error = hotkeys.problem(keys)
+        return {"hotkey": "" if error else keys, "error": error}
+
+    @Slot(str, str, result=str)
+    def setKey(self, action, keys):
+        """Give ``action`` its keys ("" removes them). Returns "" or an error to show."""
+        if action not in KEY_ACTIONS:
+            return ""
+        keys, saved = hotkeys.tidy(keys), dict(self._state["keys"])
+        saved.pop(action, None)
+        if keys:
+            error = hotkeys.problem(keys)
+            if not error and keys in saved.values():
+                error = "ใช้กับ \"%s\" อยู่แล้ว" % KEY_ACTIONS[next(other for other, used in saved.items() if used == keys)]
+            if error:
+                return error
+            saved[action] = keys
+        self.store.set("keys", saved)
+        self._register_keys()
+        return ""
+
+    def _on_key(self, action):
+        if not self._capturing:
+            self.run_action(action)
+
+    def run_action(self, action):
+        """From a key or from the menu beside the clock; the window may be hidden, so the result is told."""
+        if action == "app_show":
+            self.toggleRequested.emit()
+        elif action == "chat_new":
+            self.newChat()
+            self.showRequested.emit()
+        elif action == "ai_stop":
+            self.stop()
+        elif action == "read_stop":
+            self.reader.stop()
+        elif action == "read_toggle":
+            self.setReadAloud(not self._state["read_aloud"])
+            self._tell_switch("อ่านคำตอบออกเสียง", self._state["read_aloud"])
+        elif action == "web_toggle":
+            if not self._state["busy"]:
+                self.setSetting("web", not self._state["web"])
+            self._tell_switch("ค้นเว็บ", self._state["web"])
+        elif action == "tts_toggle":
+            self.setTts("", not self._state["tts_on"], False)
+            self._tell_switch("เสียงแจ้งเตือน", bool(self._state["tts_on"]))
+        elif action == "remote_toggle":
+            self.setRemote(not self._state["remote_on"])
+            self._tell_switch("สั่งงานจากมือถือ", self._state["remote_on"])
+
+    def _tell_switch(self, name, on):
+        self.notified.emit("Codex AI Offline", "%s: %s" % (name, "เปิด" if on else "ปิด"))
+
+    # ----- updates -----
+
+    @Slot()
+    def checkUpdate(self, quiet=False):
+        """``quiet``: the daily look at the start, which does not complain without internet."""
+        if self._state["update"] == "checking":
+            return
+        self._update(update="checking", update_note="กำลังถาม GitHub...")
+
+        def done(found, error):
+            if error is not None:
+                log.info("Update check failed: %s", error)
+                self._update(update="" if quiet else "error", update_note="" if quiet else "ตรวจไม่ได้: %s" % error)
+                return
+            self.store.set("update_last", date.today().isoformat())
+            if found is None:
+                self._update(update="latest", update_note="ยังไม่มีรุ่นที่เผยแพร่บน GitHub")
+            elif update.is_newer(found[0]):
+                self._update_page = found[1]
+                self._update(update="new", update_note="มีรุ่นใหม่ %s ดาวน์โหลดแล้วติดตั้งทับได้ แชทและการตั้งค่ายังอยู่" % found[0])
+            else:
+                self._update(update="latest", update_note="เป็นรุ่นล่าสุดแล้ว (บน GitHub คือ %s)" % found[0])
+        self._background(update.newest, done)
+
+    def check_update_daily(self):
+        if self.store.settings["update_auto"] and self.store.settings["update_last"] != date.today().isoformat():
+            self.checkUpdate(quiet=True)
+
+    @Slot()
+    def openUpdate(self):
+        QDesktopServices.openUrl(QUrl(self._update_page))
 
     @Slot(str)
     def setWebKey(self, key):
@@ -1131,6 +1313,7 @@ class Backend(QObject):
         self.refreshFiles()
         self._save()
         self.voice.say("work_error" if problem else "work_done")
+        self.notified.emit("โหมดทำเองหยุดแล้ว", problem or done)
 
     def _more_tools(self, client, cancel, mcp=True):
         """Worker thread: search by meaning and the tools of MCP servers, as far as there are any."""
@@ -1174,6 +1357,7 @@ class Backend(QObject):
             self._update(permission={"id": self._asked, **{key: request[key] for key in ("kind", "title", "target", "diff")}},
                          status="รอคุณอนุญาต")
             self.voice.say("ask_edit" if request["kind"] == "edit" else "ask_command")
+            self.notified.emit("AI ขออนุญาต", request["title"])
 
     @Slot(bool)
     def answer(self, allowed):
@@ -1238,6 +1422,7 @@ class Backend(QObject):
         if status != "หยุดแล้ว":  # the user who pressed Stop knows
             if not self._read_answer() or status:
                 self.voice.say("work_error" if status else "work_done")
+            self.notified.emit("AI ทำงานมีปัญหา" if status else "AI ทำงานเสร็จแล้ว", status or self._state["workspace_name"])
         if self._state["log_on"] and self._log_this:
             self._write_log(status)
         self._update(busy=False, permission=None, status=status)
@@ -1247,6 +1432,7 @@ class Backend(QObject):
 
     def shutdown(self):
         """Stop the worker and keep the conversation."""
+        self._listener.stop()
         self.reader.stop()
         self.stopDownload()
         self.stopCollecting()

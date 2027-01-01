@@ -20,7 +20,7 @@ with open(version_file, 'w', encoding='utf-8') as target:
         "VarFileInfo([VarStruct('Translation', [1033, 1200])])])"
         % (numbers, numbers, ', '.join('StringStruct(%r, %r)' % item for item in strings.items())))
 
-# Only Core/Gui/Network/Qml/Quick/QuickControls2 (Basic), Layouts and Dialogs are used.
+# Only Core/Gui/Widgets (icon beside the clock)/Network/Qml/Quick/QuickControls2 (Basic), Layouts and Dialogs are used.
 excludes = ['tkinter', 'PIL', 'unittest', 'pydoc'] + ['PySide6.' + name for name in (
     'Qt3DAnimation', 'Qt3DCore', 'Qt3DExtras', 'Qt3DInput', 'Qt3DLogic', 'Qt3DRender', 'QtAxContainer',
     'QtBluetooth', 'QtCharts', 'QtConcurrent', 'QtDBus', 'QtDataVisualization', 'QtDesigner', 'QtGraphs',
@@ -29,7 +29,7 @@ excludes = ['tkinter', 'PIL', 'unittest', 'pydoc'] + ['PySide6.' + name for name
     'QtQuick3D', 'QtQuickTest', 'QtQuickWidgets', 'QtRemoteObjects', 'QtScxml', 'QtSensors', 'QtSerialBus',
     'QtSerialPort', 'QtSpatialAudio', 'QtSql', 'QtStateMachine', 'QtSvg', 'QtSvgWidgets', 'QtTest',
     'QtTextToSpeech', 'QtUiTools', 'QtWebChannel', 'QtWebEngineCore', 'QtWebEngineQuick',
-    'QtWebEngineWidgets', 'QtWebSockets', 'QtWebView', 'QtWidgets', 'QtXml')]
+    'QtWebEngineWidgets', 'QtWebSockets', 'QtWebView', 'QtXml')]
 unused_qt = (
     'qt3d', 'qt63d', 'quick3d', 'webengine', 'webview', 'webchannel', 'websockets', 'charts', 'datavisualization',
     'graphs', 'location', 'positioning', 'multimedia', 'spatialaudio', 'sensors', 'scxml', 'statemachine',

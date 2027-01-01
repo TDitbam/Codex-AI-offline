@@ -7,6 +7,8 @@
 #define MyAppPublisher "Tditbam"
 #define MyAppURL "https://github.com/TDitbam/Codex-AI-offline"
 #define MyAppExeName "CodexAIOffline.exe"
+; The same as APP_ID in codex_offline/ui/app.py: one button with our icon in the taskbar.
+#define MyAppId "TDitbam.CodexAIOffline"
 
 [Setup]
 AppId={{6E0B0C0B-5C1F-4B57-9B7E-3C8C1B6D2F41}
@@ -90,8 +92,8 @@ Source: "third_party\vbcable\*"; DestDir: "{app}\third_party\vbcable"; Flags: ig
 Type: filesandordirs; Name: "{app}\parts"
 
 [Icons]
-Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; AppUserModelID: "{#MyAppId}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; AppUserModelID: "{#MyAppId}"; Tasks: desktopicon
 
 [Run]
 #ifdef WithCable
