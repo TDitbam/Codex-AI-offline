@@ -19,13 +19,15 @@ from PySide6.QtGui import QDesktopServices, QGuiApplication, QImage
 
 from .. import __version__
 from ..core.agent import Agent, tool_of
-from ..core import hotkeys
+from ..core import hotkeys, opencode
+from ..core.check import new_problems
 from ..core.complete import complete
 from ..core.elevation import is_admin, start_as_admin
 from ..core.loop import KEPT, NOTHING, UNDONE, Broken, Loop, keep_awake
 from ..core.ollama import CancelToken, Cancelled, OllamaClient, OllamaError, OllamaUnavailable, parse_url
 from ..core.process import NO_WINDOW, popen
 from ..core.mcp import Servers, create_config
+from ..core.night import Night, Queue
 from ..core.project import create_rules, hook_command, rules_file, suggest_test
 from ..core.semantic import Index
 from ..core.library import LIMITS, Library, collect
@@ -83,7 +85,7 @@ class Backend(QObject):
         self.reader, self._download = Reader(), None
         self.mcp, self._embedder = Servers(self.store.folder / "mcp.json"), ""
         self._completing, self._complete_number = None, 0
-        self._loop, self._web, self._update_page = None, None, update.PAGE
+        self._loop, self._web, self._update_page, self._queue = None, None, update.PAGE, None
         self.library, self._collecting = Library(self.store.folder / "library.db"), None
         self._reached = None    # was Ollama there at the last look?
         self._state = {
@@ -102,6 +104,8 @@ class Backend(QObject):
             "hook_edit": "", "hook_done": "", "loop": "off", "loop_goal": "", "loop_note": "", "loop_partner": settings["loop_partner"], "loop_partners": [],
             "web": settings["web"], "web_key": bool(settings["web_key"]),
             "library": settings["library"], "library_pages": 0, "library_sites": [], "library_limits": list(LIMITS), "collect": "off", "collect_note": "",
+            "jobs": [],
+            "opencode": "missing", "opencode_on": False, "opencode_percent": 0, "opencode_note": "",      # missing | loading | ready
             "to_tray": settings["to_tray"], "notify": settings["notify"], "tray": False, "keys": {}, "keys_refused": [],
             "url": settings["url"], "url_note": "", "data_folder": str(self.store.folder),
             "update": "", "update_note": "", "update_auto": settings["update_auto"],     # "" | checking | new | latest | error
@@ -115,6 +119,8 @@ class Backend(QObject):
                                lambda: self._post("phones"))
         self._show_phones()
         self.refreshDraw()
+        self._opencode_download = None
+        self.refreshOpencode()
         self.refreshLibrary()
         self._show_reading()
         if settings["workspace"]:
@@ -239,9 +245,15 @@ class Backend(QObject):
     def setSetting(self, key, value):
         if key == "num_ctx":
             value = int(value)
-        elif key in ("think", "auto_edit", "auto_run", "plan_only", "autocomplete", "mcp", "web", "library", "update_auto", "to_tray", "notify"):
+        elif key in ("think", "auto_edit", "auto_run", "plan_only", "autocomplete", "mcp", "web", "library", "update_auto", "to_tray", "notify", "opencode"):
             value = bool(value)
         elif key != "model" or not value:
+            return
+        if key == "opencode":
+            if value and self._state["opencode"] != "ready":
+                return
+            self.store.set(key, value)
+            self._update(opencode_on=value)
             return
         self.store.set(key, value)
         self._update(**{key: value})
@@ -578,6 +590,65 @@ class Backend(QObject):
             self.refreshDraw()
         self._background(lambda: images.download(images.model_folder(), lambda percent: self._post("percent", percent), cancel), done)
 
+    # ----- opencode -----
+
+    @Slot()
+    def refreshOpencode(self):
+        if self._opencode_download is None:
+            ready = opencode.program() is not None
+            self._update(opencode="ready" if ready else "missing", opencode_on=ready and self.store.settings["opencode"])
+
+    @Slot()
+    def downloadOpencode(self):
+        if self._opencode_download is not None or self._state["opencode"] != "missing":
+            return
+        cancel = self._opencode_download = CancelToken()
+        self._update(opencode="loading", opencode_percent=0, opencode_note="")
+
+        def done(_result, error):
+            self._opencode_download = None
+            self._update(opencode_note="" if error is None or isinstance(error, Cancelled) else str(error))
+            self.refreshOpencode()
+        self._background(lambda: opencode.download(lambda percent: self._post("opencode_percent", percent), cancel), done)
+
+    def _on_opencode_percent(self, percent):
+        self._update(opencode_percent=percent)
+
+    @Slot()
+    def stopOpencodeDownload(self):
+        if self._opencode_download is not None:
+            self._opencode_download.set()
+
+    def _opencode_job(self, client, question, state, think, cancel):
+        """Worker thread: opencode does the whole job. Returns the status."""
+        workspace, session, history = self.workspace, self.session, self.session["history"]
+        rules = workspace.root / "CODEX.md"     # opencode reads AGENTS.md by itself
+        asked = question + ("\n\n(Follow the rules in CODEX.md.)" if rules.is_file() else "") + "\n\n(Answer in the language of this request, in a few short lines.)"
+        before = workspace.snapshot(cancel)
+        try:
+            client.unload(state["model"])       # a second copy of the model does not fit beside it
+        except OllamaError as error:
+            log.info("Could not unload the model: %s", error)
+        try:
+            session["opencode"], answer, problem = opencode.run(asked, workspace.root, state["model"], state["num_ctx"], think, self.store.folder / "opencode",
+                                                                self._post, cancel, str(session.get("opencode") or ""))
+            history.append({"role": "assistant", "content": answer or "(no answer)"})
+        finally:
+            paths, lost = workspace.adopt(before)       # also after Stop: what was done until then can be taken back
+            self._post("opencode_changed", paths)
+            if lost:
+                self._post("notice", "ไฟล์ใหญ่ที่เปลี่ยนไปและย้อนไม่ได้: " + ", ".join(lost[:10]))
+        broken = new_problems(workspace, cancel) if paths else []
+        if broken:
+            self._post("tool", {"text": "ตรวจโค้ด  พบ %d จุดที่พัง" % len(broken), "ok": False, "detail": "\n".join(broken)})
+        return problem or ("โค้ดที่แก้ยังมีจุดที่พัง กดที่แถวตรวจโค้ดเพื่อดูรายละเอียด" if broken else "")
+
+    def _on_opencode_changed(self, paths):
+        self._show_undo()
+        self.refreshFiles()
+        if self._state["file"] in paths and (self.workspace.root / self._state["file"]).is_file():
+            self._file_changed(self._state["file"])
+
     def _on_percent(self, percent):
         self._update(draw_percent=percent)
 
@@ -754,6 +825,8 @@ class Backend(QObject):
             self._update(status=str(error))
             return
         root = str(self.workspace.root)
+        self._queue = None if talk else Queue(self.store.folder, root)
+        self._on_jobs()
         self.store.set("talk", talk)
         if not talk:
             self.store.set("workspace", root)
@@ -983,6 +1056,7 @@ class Backend(QObject):
             return
         self._update(status="")
         self._file_changed(path)
+        self.session.pop("opencode", None)      # opencode remembers its own change as done
         self._add_row("tool", text="ย้อนการแก้  " + path)
         # The model must know, or it believes its change is still there.
         self.session["history"].append({"role": "user", "content": "(I undid your last change to %s.)" % path})
@@ -1182,13 +1256,18 @@ class Backend(QObject):
             changed.append(path)
             return self._edit_hook(path, cancel)
         agent.after_edit = after_edit
+        by_opencode = state["opencode_on"] and project and not attached and not request.plan_only and not state["plan_only"] and not request.draw
 
         def work():
             status = ""
             try:
-                if project:
+                if by_opencode:
+                    status = self._opencode_job(client, request.prompt, state, bool(think), cancel)
+                elif project:
                     agent.add_tools(self._more_tools(client, cancel))
-                if request.kind == "compact":
+                if by_opencode:
+                    pass
+                elif request.kind == "compact":
                     if history:
                         agent.compact(history, len(history), state["model"], state["num_ctx"], cancel, think)
                     self._post("notice", "ย่อบทสนทนาแล้ว AI ยังจำสาระสำคัญได้" if agent.summary else "ยังไม่มีอะไรให้ย่อ")
@@ -1231,7 +1310,7 @@ class Backend(QObject):
             return
         problem = OFFLINE if not state["online"] or not state["model"] else \
             "โมเดลนี้ใช้เครื่องมือไม่ได้ เลือกโมเดลอื่นก่อน" if not self._ability("tools") else \
-            "ใส่คำสั่งเทสต์ก่อน AI ต้องมีตัวตรวจว่ารอบไหนทำพัง" if not command else \
+            "ใส่คำสั่งเทสต์ก่อน AI ต้องมีตัวตรวจว่ารอบไหนทำพัง" if not command and not state["opencode_on"] else \
             "บันทึกไฟล์ที่เปิดแก้อยู่ก่อน" if state["dirty"] else ""
         if problem:
             self._update(loop_note=problem)
@@ -1244,7 +1323,9 @@ class Backend(QObject):
         self.stopCompleting()
         self._cancel = cancel = CancelToken()
         client, workspace = OllamaClient(self.store.settings["url"]), self.workspace
-        worker = self._loop = Loop(
+        worker = self._loop = Night(
+            client, workspace, self._post, state["model"], state["num_ctx"], command, state["think"] and self._ability("thinking"), goal,
+            self._queue, self.store.folder / "opencode", state["loop_partner"]) if state["opencode_on"] else Loop(
             client, workspace, self._post, state["model"], state["num_ctx"], command, state["think"] if self._ability("thinking") else None, goal,
             (lambda: worklog.recall(workspace, state["num_ctx"] // 4)) if state["log_on"] else (lambda: None),
             lambda cancel: self._more_tools(client, cancel, False), self._edit_hook,
@@ -1273,6 +1354,24 @@ class Backend(QObject):
         """Worker thread: the user's command after a change, if there is one."""
         hook = self._state["hook_edit"]
         return self.workspace.run_command(hook_command(hook, path), cancel, 60) if hook else None
+
+    # ----- jobs for the night -----
+
+    def _on_jobs(self, _value=None):
+        self._update(jobs=[{key: job[key] for key in ("id", "text", "state", "note")} for job in self._queue.shown()] if self._queue else [])
+
+    @Slot(str, result=bool)
+    def addJob(self, text):
+        """Also while the AI works."""
+        added = self._queue is not None and self._queue.add(text)
+        self._on_jobs()
+        return added
+
+    @Slot(str)
+    def removeJob(self, job_id):
+        if self._queue is not None:
+            self._queue.remove(job_id)
+            self._on_jobs()
 
     def _on_planning(self, title):
         self._add_row("user", text="ทำเอง วางงาน: " + title)
@@ -1442,6 +1541,7 @@ class Backend(QObject):
         self._listener.stop()
         self.reader.stop()
         self.stopDownload()
+        self.stopOpencodeDownload()
         self.stopCollecting()
         self.stopCompleting()
         if self._remote is not None:

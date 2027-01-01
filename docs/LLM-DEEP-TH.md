@@ -1,4 +1,4 @@
-# Codex AI Offline 0.8.2 | เอกสารเชิงลึกสำหรับ AI
+# Codex AI Offline 0.9.0 | เอกสารเชิงลึกสำหรับ AI
 
 เอกสารนี้ทำให้ AI เช่น Google Gemini และ NotebookLM เข้าใจโปรแกรมสามด้าน คือวิธีใช้ กลไกข้างใน และการไล่แก้ปัญหา ภาคผนวกท้ายไฟล์สร้างจากโค้ดด้วย `tools/make_llm_doc.py` ถ้าใส่ใน NotebookLM ให้ลบฉบับเก่าออกก่อน
 
@@ -175,6 +175,25 @@
 - คีย์ลัด 8 คำสั่ง กดได้จากทุกโปรแกรม ตั้งแต่แรกยังไม่ได้ตั้ง ต้องมี Ctrl, Alt หรือ Win ยกเว้น F1-F24 ไม่มีคีย์สำหรับอนุญาตคำสั่งของ AI โดยตั้งใจ
 - โฟลเดอร์ข้อมูลหนึ่งชุดเปิดได้หนึ่งโปรแกรม เปิดซ้ำจะเรียกหน้าต่างเดิม
 
+### 3.18 opencode (ทดลอง)
+
+- ปุ่ม **opencode ▾** ในโปรเจกต์ ดาวน์โหลดครั้งเดียว (รุ่น 2.7.0 ราว 126 MB จาก GitHub ตรวจ SHA-256) เก็บที่ `%USERPROFILE%\Codex-AI-models` แล้วเปิดสวิตช์ ข้อความที่ส่งในโปรเจกต์จะให้ opencode ทำทั้งงาน แทนตัวเขียนโค้ดเดิม
+- ยังใช้ตัวเดิมเมื่อ: แชททั่วไป, วางแผนอย่างเดียว, แนบรูป, สั่งสร้างรูป โหมดทำเองใช้ opencode เมื่อสวิตช์นี้เปิด ดู 3.19
+- แก้ไฟล์และรันคำสั่งโดยไม่ถาม ห้าม: ลบไฟล์, เปลี่ยน Git, ออกนอกโปรเจกต์ และต่อเน็ตไม่ได้ (ตั้ง proxy ที่ไม่มีอยู่จริง) จึงติดตั้งแพ็กเกจไม่ได้
+- โปรแกรมเปิด Ollama อีกตัวชั่วคราวต่อหนึ่งงาน จำกัด Context ไม่เกิน 32K ปิดเมื่องานจบ
+- ย้อนได้: เทียบไฟล์ก่อนและหลังงาน รวมถึงงานที่กดหยุดกลางทาง ไฟล์เกิน 20 MB และโฟลเดอร์ที่โปรแกรมข้าม (`node_modules`, `build`, `dist`) ย้อนไม่ได้
+- ไม่มีสัญญาณเกิน 15 นาที โปรแกรมหยุดให้ log อยู่ที่ `%APPDATA%\Codex-AI-offline\opencode\last.log`
+
+### 3.19 คิวงาน 24/7 (ทำเองด้วย opencode)
+
+- เปิดสวิตช์ opencode แล้วแผง **ทำเอง ▾** จะมีช่องเพิ่มงาน เพิ่มและลบได้ระหว่างทำ คิวเก็บแยกตามโปรเจกต์ที่ `%APPDATA%\Codex-AI-offline\queue` ปิดโปรแกรมแล้วไม่หาย แต่ต้องเปิดสวิตช์ทำเองใหม่
+- ลำดับ: ไม่มีเทสต์หรือเทสต์ไม่ผ่าน = ให้ opencode จัดการก่อน (ทำไม่สำเร็จก็ไปต่อ) → งานของผู้ใช้ทีละงาน → หมดแล้วหางานปรับปรุงเอง ไม่พบงานจะพักแล้วหาใหม่ ไม่ต้องใส่คำสั่งเทสต์ โปรแกรมหาให้
+- ทุกงาน: ทำ → โปรแกรมตรวจโค้ดและรันเทสต์ → opencode ตรวจงานตัวเองทีละข้อ → ตรวจซ้ำ พังให้แก้ไม่เกิน 2 ครั้ง ไม่ผ่านย้อนทั้งงาน ลบหรือข้ามเทสต์เดิมถือว่าไม่ผ่าน งานที่ AI คิดเองต้องผ่านการตรวจทานอีกชั้น
+- opencode พัง ค้าง (เงียบ 15 นาที) หรือนานเกิน 60 นาที: ย้อนแล้วเริ่มงานนั้นใหม่ พลาด 3 ครั้งข้ามไปก่อน Ollama ล่ม: รอ 10 วินาทีถึง 5 นาทีแล้วลองใหม่ ไม่นับเป็นความผิดของงาน
+- ใช้ Git: branch `ai-loop-...` หนึ่ง commit ต่องาน ไม่ push ต้องไม่มีงานที่ยังไม่ commit ก่อนเริ่ม ถ้าไฟดับกลางงาน ส่วนที่ค้างจะอยู่ใน `git stash`
+- ห้ามแก้ไฟล์ในโปรเจกต์ระหว่างที่มันทำ เพราะโปรแกรมแยกไม่ออกว่าใครแก้ และอาจย้อนไปด้วย
+- สรุปตอนหยุดอยู่ในแชท รายละเอียดอยู่ที่ `ai-log/LOOP.md`
+
 ## 4. กลไกข้างใน
 
 ```text
@@ -285,6 +304,7 @@ core/workspace.py         ไฟล์และคำสั่ง
 | `think` | `false` |
 | `auto_edit` | `false` |
 | `auto_run` | `false` |
+| `opencode` | `false` |
 | `plan_only` | `false` |
 | `run_as_admin` | `false` |
 | `tts_off` | `[]` |
@@ -334,13 +354,15 @@ core/workspace.py         ไฟล์และคำสั่ง
 | `codex_offline/core/commands.py` | What the user can type in the question: /commands and @files. | Request, custom, expand, help_text, suggest |
 | `codex_offline/core/complete.py` | Code completion in the editor: what belongs at the cursor. | clean, complete |
 | `codex_offline/core/elevation.py` | Running the app with administrator rights. Windows asks the user (UAC), not us. | is_admin, command, start_as_admin |
-| `codex_offline/core/git.py` | Git for the project: reading uncommitted changes, and the branch of the loop. | find_git, environment, start_branch, ignored, commit, changes |
+| `codex_offline/core/git.py` | Git for the project: reading uncommitted changes, and the branch of the loop. | find_git, environment, start_branch, set_aside, ignored, commit, changes |
 | `codex_offline/core/hotkeys.py` | Keyboard keys that work in every program (RegisterHotKey). From Streamer Suite. | tidy, problem, codes, key_name, HotkeyListener |
 | `codex_offline/core/images.py` | Making pictures on this PC with stable-diffusion.cpp and the Z-Image-Turbo model. | engine, model_folder, missing, fetch, download, draw, new_name |
 | `codex_offline/core/library.py` | Web pages kept on this PC and found again without internet. | Library, collect |
 | `codex_offline/core/loop.py` | The AI improves a project by itself, round after round, until the user turns it off. | Broken, guard, past, tasks_in, verdict, Loop, keep_awake |
 | `codex_offline/core/mcp.py` | Tools of other programs over the Model Context Protocol (stdio servers only). | read_config, create_config, Server, Servers |
+| `codex_offline/core/night.py` | opencode works day and night: first the jobs of the owner, then improvements it finds itself. | Stumbled, Queue, weakened, Night |
 | `codex_offline/core/ollama.py` | Small Ollama client (standard library only), based on Streamer Suite's core/local_ai.py. | OllamaError, OllamaUnavailable, Cancelled, CancelToken, parse_url, is_cloud, OllamaClient |
+| `codex_offline/core/opencode.py` | Lets opencode (https://opencode.ai, MIT) do a whole job by itself, with a model of Ollama on this PC. | Unready, folder, program, download, config, Server, row, run |
 | `codex_offline/core/process.py` | Starting other programs from the packaged EXE. | clean_env, popen |
 | `codex_offline/core/project.py` | What a project tells the AI: its rules file, and a guess of its test command. | rules_file, read_rules, create_rules, hook_command, suggest_test |
 | `codex_offline/core/remote.py` | Remote control from a phone on the same home network, as a small web page. | home_address, own_addresses, digest, Pairing, RemoteServer |

@@ -57,7 +57,50 @@ AppButton {
             Text { visible: button.s.is_admin; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.warning
                    text: "ตอนนี้เปิดด้วยสิทธิ์ admin เทสต์และโค้ดที่ AI เขียนจะรันด้วยสิทธิ์นี้ตอนไม่มีคนเฝ้า" }
             Text { visible: text.length > 0; Layout.fillWidth: true; wrapMode: Text.Wrap; color: button.on ? Theme.text : Theme.warning; text: button.s.loop_note; textFormat: Text.PlainText }
-            Text { Layout.topMargin: 6; color: Theme.text; font.bold: true; text: "อยากให้เก่งเรื่องอะไร (ไม่ใส่ก็ได้)" }
+            // ----- jobs of the owner, only opencode does them -----
+            Text { visible: button.s.opencode_on; Layout.topMargin: 6; color: Theme.text; font.bold: true; text: "งานที่อยากให้ทำ (เพิ่มระหว่างทำได้)" }
+            RowLayout {
+                visible: button.s.opencode_on
+                Layout.fillWidth: true
+                spacing: 8
+                Field { id: job; objectName: "jobText"; enabled: true; placeholderText: "เช่น เพิ่มปุ่มล้างค่า"; onAccepted: addJob.clicked() }
+                AppButton { id: addJob; objectName: "jobAdd"; label: "เพิ่ม"; enabled: job.text.trim().length > 0; onClicked: if (Backend.addJob(job.text)) job.clear() }
+            }
+            ListView {
+                visible: button.s.opencode_on && count > 0
+                Layout.fillWidth: true
+                implicitHeight: Math.min(contentHeight, 150)
+                clip: true
+                spacing: 4
+                model: button.s.jobs
+                ScrollBar.vertical: ScrollBar {}
+                delegate: RowLayout {
+                    id: row
+                    required property var modelData
+                    width: ListView.view.width - 12
+                    spacing: 8
+                    Text {
+                        readonly property var names: ({ waiting: "รอ", doing: "กำลังทำ", done: "เสร็จ", failed: "ไม่สำเร็จ" })
+                        Layout.preferredWidth: 58
+                        text: names[row.modelData.state]
+                        font.pixelSize: Theme.smallSize
+                        color: row.modelData.state === "done" ? Theme.styleForeground("success") : row.modelData.state === "failed" ? Theme.warning : row.modelData.state === "doing" ? Theme.accent : Theme.muted
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: row.modelData.text
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        maximumLineCount: 1
+                        color: Theme.text
+                        HoverHandler { id: over }
+                        ToolTip.visible: over.hovered && row.modelData.note.length > 0
+                        ToolTip.text: row.modelData.note
+                    }
+                    AppButton { implicitHeight: 24; implicitWidth: 44; kind: "ghost"; label: "ลบ"; font.pixelSize: Theme.smallSize; visible: row.modelData.state !== "doing"; onClicked: Backend.removeJob(row.modelData.id) }
+                }
+            }
+            Text { Layout.topMargin: 6; color: Theme.text; font.bold: true; text: button.s.opencode_on ? "หมดงานแล้วให้ปรับปรุงเรื่องอะไรต่อ (ไม่ใส่ก็ได้)" : "อยากให้เก่งเรื่องอะไร (ไม่ใส่ก็ได้)" }
             Field { id: goal; objectName: "loopGoal"; placeholderText: "เช่น ทำให้ค้นหาเร็วขึ้นและแม่นขึ้น" }
             Text { Layout.topMargin: 6; color: Theme.text; font.bold: true; text: "AI คู่คิด" }
             AppComboBox {
@@ -69,9 +112,10 @@ AppButton {
                 onPicked: function(key) { Backend.setPartner(key) }
             }
             Note { text: button.s.loop_partner ? button.s.loop_partner + " วางงานและตรวจ ส่วน " + button.s.model + " แย้งและลงมือทำ ควรให้ตัวใหญ่เป็นคู่คิด" : "เลือกโมเดลที่สองให้ถกกันก่อนทำ และช่วยตรวจงาน" }
-            Text { Layout.topMargin: 6; color: Theme.text; font.bold: true; text: "คำสั่งเทสต์ (ต้องมี)" }
+            Text { Layout.topMargin: 6; color: Theme.text; font.bold: true; text: button.s.opencode_on ? "คำสั่งเทสต์ (ไม่ใส่ก็ได้ หาให้เอง)" : "คำสั่งเทสต์ (ต้องมี)" }
             Field { id: command; objectName: "loopTest"; placeholderText: "เช่น python -m unittest"; font.family: Theme.monoFamily }
-            Note { text: "แต่ละรอบต้องผ่านเทสต์และการตรวจทาน ไม่อย่างนั้นย้อนกลับเอง AI แก้ไฟล์ในโปรเจกต์ได้โดยไม่ถาม แต่รันคำสั่งเองไม่ได้ มีแค่คำสั่งเทสต์นี้ที่รัน และเทสต์จะรันโค้ดที่ AI เขียนด้วย" }
+            Note { visible: button.s.opencode_on; text: "opencode ทำงานของคุณทีละงาน หมดแล้วหางานเอง ไม่มีเทสต์ก็เขียนเอง ค้างหรือพังจะย้อนแล้วเริ่มใหม่เอง แก้ไฟล์และรันคำสั่งโดยไม่ถาม อย่าแก้ไฟล์ในโปรเจกต์นี้ระหว่างที่มันทำ" }
+            Note { visible: !button.s.opencode_on; text: "แต่ละรอบต้องผ่านเทสต์และการตรวจทาน ไม่อย่างนั้นย้อนกลับเอง AI แก้ไฟล์ในโปรเจกต์ได้โดยไม่ถาม แต่รันคำสั่งเองไม่ได้ มีแค่คำสั่งเทสต์นี้ที่รัน และเทสต์จะรันโค้ดที่ AI เขียนด้วย" }
             Note { text: "ผลทุกรอบอยู่ที่ ai-log/LOOP.md เครื่องจะไม่หลับเองระหว่างทำ แต่พับจอโน้ตบุ๊กอาจทำให้หลับได้" }
         }
     }

@@ -148,7 +148,7 @@ ApplicationWindow {
                 AppSwitch {
                     height: Theme.controlHeight
                     label: "แก้ไฟล์โดยไม่ต้องถาม"
-                    visible: !root.s.talk
+                    visible: !root.s.talk && !root.s.opencode_on
                     checked: root.s.auto_edit
                     enabled: !root.s.busy
                     onToggled: Backend.setSetting("auto_edit", checked)
@@ -157,7 +157,7 @@ ApplicationWindow {
                     objectName: "autoRunSwitch"
                     height: Theme.controlHeight
                     label: "รันคำสั่งโดยไม่ต้องถาม"
-                    visible: !root.s.talk
+                    visible: !root.s.talk && !root.s.opencode_on
                     checked: root.s.auto_run
                     onToggled: {        // also while the AI works: off counts from the next command
                         if (checked) autoRun.open(); else Backend.setSetting("auto_run", false)
@@ -167,6 +167,7 @@ ApplicationWindow {
                     ToolTip.delay: 500
                     ToolTip.text: "คำสั่งเสี่ยง เช่น ลบไฟล์ git push หรือใช้เน็ต ยังถามเหมือนเดิม\nปิดกลางงานได้ มีผลตั้งแต่คำสั่งถัดไป"
                 }
+                OpencodePanel { visible: !root.s.talk }
                 ImagePanel {}
                 WebPanel {}
                 LibraryPanel {}

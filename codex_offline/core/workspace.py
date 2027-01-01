@@ -265,6 +265,49 @@ class Workspace:
             after = text.encode("utf-8")
         return self._change(full, old.raw, old.text, after, text)
 
+    # Another program works in the folder by itself: look before and after, so that it can be taken back.
+
+    def snapshot(self, cancel=None, largest=20_000_000, total=400_000_000):
+        """{path: content, or (size, time) of a file that is too large to keep}"""
+        found = {}
+        for folder, _skipped, files in self._walk(self.root):
+            for name in files:
+                if cancel is not None:
+                    cancel.check()
+                try:
+                    full = self.resolve(folder / name)
+                    about = full.stat()
+                    if about.st_size > min(largest, total):
+                        found[self.relative(folder / name)] = (about.st_size, about.st_mtime_ns)
+                    else:
+                        found[self.relative(folder / name)] = full.read_bytes()
+                        total -= about.st_size
+                except (ToolError, OSError):
+                    continue
+        return found
+
+    def adopt(self, before):
+        """Make what changed since ``before`` a part of this task. Returns (paths, paths that cannot be taken back)."""
+        after, paths, lost = self.snapshot(), [], []
+        for path in sorted({*before, *after}):
+            old, new = before.get(path), after.get(path)
+            if old == new:
+                continue
+            if isinstance(old, tuple) or isinstance(new, tuple):
+                lost.append(path)
+                continue
+            texts = []
+            for raw in (old, new):
+                try:
+                    texts.append(decode(raw).text if raw is not None else "")
+                except ToolError:
+                    texts.append(None)
+            diff = [] if None in texts else list(difflib.unified_diff(texts[0].split("\n"), texts[1].split("\n"), "a/" + path if old is not None else "(new file)",
+                                                                      "b/" + path if new is not None else "(deleted)", lineterm=""))
+            self._undo.append(Change(path, old, new, diff, self._task))
+            paths.append(path)
+        return paths, lost
+
     def _current(self, full):
         return full.read_bytes() if full.exists() else None
 
@@ -301,9 +344,14 @@ class Workspace:
         parts = []
         for path, before in first.items():
             if before != last[path]:
-                old = decode(before).text if before is not None else ""
-                parts += difflib.unified_diff(old.split("\n"), decode(last[path]).text.split("\n"),
-                                              "a/" + path if before is not None else "(new file)", "b/" + path, lineterm="", n=12)
+                texts = []
+                for raw in (before, last[path]):
+                    try:
+                        texts.append(decode(raw).text if raw is not None else "")
+                    except ToolError:
+                        texts.append("(binary, %d bytes)" % len(raw))
+                parts += difflib.unified_diff(texts[0].split("\n"), texts[1].split("\n"), "a/" + path if before is not None else "(new file)",
+                                              "b/" + path if last[path] is not None else "(deleted)", lineterm="", n=12)
         return "\n".join(parts)
 
     def undo_current(self):
@@ -338,6 +386,7 @@ class Workspace:
         if change.before is None:
             full.unlink()
         else:
+            full.parent.mkdir(parents=True, exist_ok=True)      # opencode may have removed the folder too
             full.write_bytes(change.before)
         self._undo.pop()
         return change.path

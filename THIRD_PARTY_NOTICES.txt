@@ -31,6 +31,15 @@ VB-CABLE is a donationware, all participations are welcome. The app only looks
 whether it is installed.
 
 
+opencode (does whole jobs, optional)
+------------------------------------
+Copyright (c) 2025 opencode
+License: MIT - https://github.com/anomalyco/opencode/blob/dev/LICENSE
+Website: https://opencode.ai
+Not part of the installer: the app downloads version 2.7.0 from GitHub when the
+user presses the button.
+
+
 Qt and PySide6
 --------------
 License: LGPL 3.0 - see parts\licenses

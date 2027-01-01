@@ -649,6 +649,91 @@ class Window(unittest.TestCase):
         self.backend.answer(False)
         self.idle()
 
+    def test_opencode(self):
+        from codex_offline.core import opencode
+
+        def work(question, root, model, num_ctx, think, home, emit, cancel, session):
+            asked.append((question, session))
+            (root / "a.py").write_bytes(b"x = 5\n")
+            (root / "made.txt").write_bytes(b"new")
+            emit("tool", {"text": "แก้ไฟล์  a.py", "ok": True, "detail": ""})
+            if "ค้าง" in question:
+                cancel.on_cancel(stopped.set)
+                stopped.wait(10)
+                cancel.check()
+            emit("text", "เสร็จ")
+            return "ses_9", "เสร็จ", ""
+        asked, stopped = [], threading.Event()
+        self.backend.setSetting("opencode", True)
+        self.assertFalse(self.backend.state["opencode_on"])        # not downloaded
+        with mock.patch.object(opencode, "program", return_value=["x"]), mock.patch.object(opencode, "run", work):
+            self.backend.refreshOpencode()
+            switch = self.item("opencodeSwitch")
+            switch.setProperty("checked", True)
+            switch.toggled.emit()
+            self.assertTrue(self.backend.state["opencode_on"])
+            try:
+                self.ask()
+                self.idle()
+                self.assertEqual(self.roles(), ["user", "tool", "assistant"])
+                self.assertEqual(self.backend.state["undo_count"], 2)
+                self.backend.undoTask()
+                self.assertEqual((self.project / "a.py").read_bytes(), b"x = 1\n")
+                self.assertFalse((self.project / "made.txt").exists())
+                self.assertTrue(self.backend.send("ค้าง"))
+                self.assertEqual(asked[0][1], "")
+                self.wait(lambda: len(asked) == 2)
+                self.assertEqual(asked[1][1], "")       # after undo it starts afresh
+                self.backend.stop()
+                self.idle()
+                self.assertEqual(self.backend.state["undo_count"], 2)       # what was done before Stop can be taken back
+                self.backend.undoTask()
+                self.assertEqual((self.project / "a.py").read_bytes(), b"x = 1\n")
+                self.fake.replies = [{"text": "แผน"}]
+                self.backend.setSetting("plan_only", True)
+                self.assertTrue(self.backend.send("วางแผน"))
+                self.idle()
+                self.assertEqual(len(asked), 2)     # our own agent
+            finally:
+                self.backend.setSetting("plan_only", False)
+                self.backend.setSetting("opencode", False)
+        self.backend.refreshOpencode()
+
+    def test_jobs_for_the_night(self):
+        from codex_offline.core import night, opencode
+        seen, release = [], threading.Event()
+
+        def work(question, root, model, num_ctx, think, home, emit, cancel, session="", limit=0):
+            seen.append(question)
+            if "งานแรก" in question and len(seen) == 1:
+                release.wait(10)
+                (root / "made.py").write_bytes(b"y = 1\n")
+            return "ses", "เสร็จ", ""
+        with mock.patch.object(opencode, "program", return_value=["x"]), mock.patch.object(opencode, "run", work), mock.patch.object(night, "suggest_test", return_value="exit 0"):
+            self.backend.refreshOpencode()
+            self.backend.setSetting("opencode", True)
+            try:
+                self.item("jobText").setProperty("text", "งานแรก")
+                self.item("jobAdd").clicked.emit()
+                self.assertEqual([job["state"] for job in self.backend.state["jobs"]], ["waiting"])
+                self.backend.setLoop(True, "", "")      # no test command needed
+                self.wait(lambda: seen and self.backend.state["jobs"][0]["state"] == "doing")
+                self.assertTrue(self.backend.addJob("งานที่สอง"))
+                self.backend.setLoop(False, "", "")     # completes the running job first
+                release.set()
+                self.idle()
+                self.assertEqual([job["state"] for job in self.backend.state["jobs"]], ["done", "waiting"])
+                self.assertTrue((self.project / "made.py").exists())
+                self.assertIn("งานของคุณที่เสร็จ", "".join(row["text"] for row in self.backend.messages.rows))
+                for job in list(self.backend.state["jobs"]):
+                    self.backend.removeJob(job["id"])
+                self.assertEqual(self.backend.state["jobs"], [])
+            finally:
+                release.set()
+                self.backend.setSetting("opencode", False)
+                (self.project / "made.py").unlink(missing_ok=True)
+        self.backend.refreshOpencode()
+
     def test_hooks(self):
         self.backend.setHooks("Add-Content -LiteralPath {file} -Value '# formatted'", "echo finished > done.txt")
         self.backend.setSetting("auto_edit", True)

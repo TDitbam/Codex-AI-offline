@@ -1,6 +1,6 @@
 """Git for the project: reading uncommitted changes, and the branch of the loop.
 
-Only start_branch and commit change the repository, and only on this PC.
+Only start_branch, set_aside and commit change the repository, and only on this PC.
 """
 import os
 import shutil
@@ -67,6 +67,19 @@ def start_branch(workspace):
     if code:
         raise ToolError("สร้าง branch ไม่ได้: " + error[:300])
     return name
+
+
+def set_aside(workspace):
+    """After a power cut: put a half finished job of the AI into the stash. Only on the AI's own branch."""
+    if not find_git() or not _git(workspace, "branch", "--show-current")[1].strip().startswith("ai-loop-"):
+        return False
+    here = ("--", ".", ":(exclude)ai-log")
+    if not _git(workspace, "status", "--porcelain", "--untracked-files=no", *here)[1].strip():
+        return False
+    code, _output, error = _git(workspace, "stash", "push", "-m", "ai-loop: unfinished job", *here, timeout=60)
+    if code:
+        raise ToolError("เก็บงานที่ค้างไว้ไม่ได้: " + error[:300])
+    return True
 
 
 def ignored(workspace, path):
