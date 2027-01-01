@@ -75,7 +75,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build_release.ps1
 - เลขเวอร์ชันแก้ที่เดียวใน `codex_offline/__init__.py`
 - ใช้ PyInstaller และ Inno Setup 6 จาก `TDitbam-Streamer-Suite` ถ้ามี `.venv` ของตัวเอง ให้ลง `requirements-build.txt` ก่อน
 
-ตัวติดตั้งขอสิทธิ์ admin และลงใน `Program Files` ให้ทุกผู้ใช้ในเครื่อง เครื่องปลายทางต้องมี Ollama และโมเดลเอง การถอนโปรแกรมไม่ลบแชทและการตั้งค่า
+ตัวติดตั้งขอสิทธิ์ admin และลงใน `Program Files` ให้ทุกผู้ใช้ในเครื่อง ถ้าโปรแกรมเปิดอยู่ ตัวติดตั้งจะปิดให้เอง จึงควรบันทึกไฟล์ก่อน เครื่องปลายทางต้องมี Ollama และโมเดลเอง การถอนโปรแกรมไม่ลบแชทและการตั้งค่า
 
 ## เทสต์
 

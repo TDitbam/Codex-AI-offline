@@ -7,7 +7,7 @@ with open('codex_offline/__init__.py', encoding='utf-8') as source:
     version = re.search(r'__version__ = "(\d+\.\d+\.\d+)"', source.read()).group(1)
 numbers = tuple(map(int, version.split('.'))) + (0,)
 strings = {
-    'CompanyName': 'TDitbam', 'FileDescription': 'Codex AI Offline', 'FileVersion': version,
+    'CompanyName': 'Tditbam', 'LegalCopyright': 'Copyright (c) Tditbam', 'FileDescription': 'Codex AI Offline', 'FileVersion': version,
     'InternalName': 'CodexAIOffline', 'OriginalFilename': 'CodexAIOffline.exe',
     'ProductName': 'Codex AI Offline', 'ProductVersion': version,
 }
