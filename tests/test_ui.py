@@ -45,6 +45,9 @@ class Window(unittest.TestCase):
         cls.store = Store(base / "data")
         cls.store.settings["url"] = cls.fake.url
         cls.store.settings["tts_off"] = ["ollama"]
+        # Whatever this PC has: the tests never start the real opencode.
+        cls.no_opencode = mock.patch("codex_offline.core.opencode.program", return_value=None)
+        cls.no_opencode.start()
         cls.app, cls.engine, cls.backend = create(["test", "--graphics=software"], cls.store)
         cls.window = cls.engine.rootObjects()[0]
         cls.backend.refreshModels()
@@ -53,6 +56,7 @@ class Window(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        cls.no_opencode.stop()
         cls.backend.shutdown()
         cls.window.close()
         cls.engine.deleteLater()
@@ -699,6 +703,16 @@ class Window(unittest.TestCase):
                 self.backend.setSetting("opencode", False)
         self.backend.refreshOpencode()
 
+    def test_who_talks(self):
+        models = self.backend._models
+        self.backend._models = [{"name": name, "size": size, "tools": tools} for name, size, tools in (("coder:1b", 3, True), ("big:9b", 9, True), ("dumb:20b", 20, False))]
+        try:
+            self.assertEqual(self.backend._pair(""), ["big:9b", "coder:1b"])
+            self.assertEqual(self.backend._pair("big:9b"), ["big:9b", "coder:1b"])
+            self.assertEqual(self.backend._pair("-"), [])
+        finally:
+            self.backend._models = models
+
     def test_jobs_for_the_night(self):
         from codex_offline.core import night, opencode
         seen, release = [], threading.Event()
@@ -716,6 +730,9 @@ class Window(unittest.TestCase):
                 self.item("jobText").setProperty("text", "งานแรก")
                 self.item("jobAdd").clicked.emit()
                 self.assertEqual([job["state"] for job in self.backend.state["jobs"]], ["waiting"])
+                self.backend.setPartner("-")
+                self.addCleanup(self.backend.setPartner, "")
+                self.assertEqual(self.backend.state["loop_talk"], [])
                 self.backend.setLoop(True, "", "")      # no test command needed
                 self.wait(lambda: seen and self.backend.state["jobs"][0]["state"] == "doing")
                 self.assertTrue(self.backend.addJob("งานที่สอง"))

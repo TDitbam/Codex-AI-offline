@@ -28,6 +28,7 @@ from ..core.ollama import CancelToken, Cancelled, OllamaClient, OllamaError, Oll
 from ..core.process import NO_WINDOW, popen
 from ..core.mcp import Servers, create_config
 from ..core.night import Night, Queue
+from ..core.pair import Pair
 from ..core.project import create_rules, hook_command, rules_file, suggest_test
 from ..core.semantic import Index
 from ..core.library import LIMITS, Library, collect
@@ -101,7 +102,7 @@ class Backend(QObject):
             "remote_on": False, "remote_urls": [], "remote_note": "", "remote_code": "", "remote_phones": 0,
             "talk": False, "project_name": "", "read_aloud": settings["read_aloud"], "read_note": "",
             "autocomplete": settings["autocomplete"], "fill_model": "", "embedder": "", "mcp": settings["mcp"], "mcp_note": "",
-            "hook_edit": "", "hook_done": "", "loop": "off", "loop_goal": "", "loop_note": "", "loop_partner": settings["loop_partner"], "loop_partners": [],
+            "hook_edit": "", "hook_done": "", "loop": "off", "loop_goal": "", "loop_note": "", "loop_partner": settings["loop_partner"], "loop_partners": [], "loop_talk": [],
             "web": settings["web"], "web_key": bool(settings["web_key"]),
             "library": settings["library"], "library_pages": 0, "library_sites": [], "library_limits": list(LIMITS), "collect": "off", "collect_note": "",
             "jobs": [],
@@ -214,8 +215,20 @@ class Backend(QObject):
         """Models that can work with the chosen one in the loop."""
         names = [model["name"] for model in self._models if model["tools"] and model["name"] != self._state["model"]]
         wanted = self.store.settings["loop_partner"]
-        self._update(loop_partners=[{"key": "", "label": "ไม่ใช้ (ตัวเดียวทำทุกอย่าง)"}] + [{"key": name, "label": name} for name in names],
-                     loop_partner=wanted if wanted in names else "")
+        others = [{"key": name, "label": name} for name in names]
+        if self._state["opencode_on"] and names:
+            # Two models talk unless the user wants only one.
+            first = [{"key": "", "label": "เลือกให้เอง (สองตัวคุยกัน)"}, {"key": "-", "label": "ไม่ใช้ (ตัวเดียวทำทุกอย่าง)"}]
+            self._update(loop_partners=first + others, loop_partner=wanted if wanted in (*names, "-") else "", loop_talk=self._pair(wanted))
+        else:
+            self._update(loop_partners=[{"key": "", "label": "ไม่ใช้ (ตัวเดียวทำทุกอย่าง)"}] + others, loop_partner=wanted if wanted in names else "", loop_talk=[])
+
+    def _pair(self, wanted):
+        """[the one that leads, the one that works]: the larger model leads. Empty when only one works."""
+        sizes = {model["name"]: model["size"] for model in self._models if model["tools"]}
+        mine = self._state["model"]
+        other = wanted if wanted in sizes and wanted != mine else max((name for name in sizes if name != mine), key=sizes.get, default="") if wanted != "-" else ""
+        return sorted((mine, other), key=sizes.get, reverse=True) if other and mine in sizes else []
 
     @Slot(str)
     def setPartner(self, name):
@@ -254,6 +267,7 @@ class Backend(QObject):
                 return
             self.store.set(key, value)
             self._update(opencode_on=value)
+            self._show_partners()
             return
         self.store.set(key, value)
         self._update(**{key: value})
@@ -1323,9 +1337,10 @@ class Backend(QObject):
         self.stopCompleting()
         self._cancel = cancel = CancelToken()
         client, workspace = OllamaClient(self.store.settings["url"]), self.workspace
-        worker = self._loop = Night(
-            client, workspace, self._post, state["model"], state["num_ctx"], command, state["think"] and self._ability("thinking"), goal,
-            self._queue, self.store.folder / "opencode", state["loop_partner"]) if state["opencode_on"] else Loop(
+        lead, hands = self._pair(self.store.settings["loop_partner"]) or ("", state["model"]) if state["opencode_on"] else ("", "")
+        worker = self._loop = (Pair if lead else Night)(
+            client, workspace, self._post, hands, state["num_ctx"], command, state["think"] and self._ability("thinking", hands), goal,
+            self._queue, self.store.folder / "opencode", lead) if state["opencode_on"] else Loop(
             client, workspace, self._post, state["model"], state["num_ctx"], command, state["think"] if self._ability("thinking") else None, goal,
             (lambda: worklog.recall(workspace, state["num_ctx"] // 4)) if state["log_on"] else (lambda: None),
             lambda cancel: self._more_tools(client, cancel, False), self._edit_hook,

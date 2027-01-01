@@ -105,6 +105,7 @@ class Running(Base):
         for rule in made["permissions"]:
             last[rule["action"], rule["resource"]] = rule["effect"]
         self.assertEqual((last["shell", "git *"], last["shell", "git diff *"], last["external_directory", "*"]), ("deny", "allow", "deny"))
+        self.assertIn("/h/data/opencode/shell/*", [rule["resource"] for rule in opencode.config("m", "u", 8192, False, Path("/h"))["permissions"] if rule["effect"] == "allow"])
         order = [rule["resource"] for rule in made["permissions"]]
         self.assertGreater(order.index("git diff *"), order.index("git *"))      # the last match wins
         self.assertEqual(made["providers"]["ollama"]["settings"]["baseURL"], "http://127.0.0.1:5/v1")

@@ -26,14 +26,15 @@ log = logging.getLogger("codex")
 WAITING, DOING, DONE, FAILED = "waiting", "doing", "done", "failed"
 MAX_TRIES = 3           # of one job, then the next one gets its turn
 MAX_REPAIRS = 2         # times a job is sent back because something is broken
-MAX_JOBS, MAX_TEXT = 200, 4000
-LONGEST_JOB = 3600      # seconds for one go of opencode
+MAX_JOBS, MAX_TEXT, MAX_LINES = 200, 4000, 30
+LONGEST_JOB = 1800      # seconds for one go of opencode
 _ONE_TEST = re.compile(r"^\s*(?:async\s+)?(?:def\s+test|func\s+Test|(?:it|test)\s*[(.]|#\[test\]|@Test\b|\[(?:Fact|Test|TestMethod|Theory)\b)", re.M)
 DO = """You work on this project alone while the owner is away. Nobody can answer questions, so decide yourself. Do this job completely:
 {task}
 
 {goal}- Read the code it is about first. Then change the files; do not only describe the change.
 - Add tests for it and run them. Never delete, skip or weaken existing tests to make them pass.
+- Never start something that waits for input or runs forever. To test such code, replace input so that it ends with an exception such as EOFError, or move the logic into a function.
 - There is no internet: use only what is installed. Do not use Git.
 - Try things with a short command, not with extra files. You cannot delete files: write empty content into a file you made by mistake, then it is removed for you.
 - At the end answer in Thai language (ภาษาไทย) with one to three short sentences: what works now. Say honestly what does not."""
@@ -64,11 +65,13 @@ class Queue:
         self.jobs = [{"id": str(job["id"]), "text": job["text"], "state": job["state"] if job.get("state") in (DONE, FAILED) else WAITING,
                       "note": str(job.get("note") or ""), "tries": job["tries"] if type(job.get("tries")) is int else 0}
                      for job in saved.get("jobs") or [] if isinstance(job, dict) and job.get("id") and isinstance(job.get("text"), str)]
+        self.talk = [{"who": str(entry["who"]), "text": str(entry["text"])} for entry in saved.get("talk") or []
+                     if isinstance(entry, dict) and entry.get("who") and entry.get("text")]     # what two models said to each other, see pair.py
         self.interrupted = bool(saved.get("working"))      # the app or the PC stopped in the middle of a job
         self._working = False
 
     def _save(self):
-        _write(self._path, {"jobs": self.jobs, "working": self._working})
+        _write(self._path, {"jobs": self.jobs, "working": self._working, "talk": self.talk})
 
     def add(self, text):
         text = text.strip()[:MAX_TEXT]
@@ -100,6 +103,12 @@ class Queue:
         with self._lock:
             self._working = on
             self._save()
+
+    def say(self, who, text):
+        if text.strip():
+            with self._lock:
+                self.talk = (self.talk + [{"who": who, "text": text.strip()[:2500]}])[-MAX_LINES:]
+                self._save()
 
     def shown(self):
         with self._lock:

@@ -71,9 +71,11 @@ def download(show, cancel):
     archive.unlink()
 
 
-def config(model, url, num_ctx, think):
+def config(model, url, num_ctx, think, home=""):
     rules = [("*", "*", "allow"), ("external_directory", "*", "deny"), ("webfetch", "*", "deny"), ("websearch", "*", "deny"), ("question", "*", "deny"),
-             ("opencode_api", "*", "deny"), ("execute", "*", "deny"), ("edit", ".git/*", "deny"), ("edit", "*/.git/*", "deny")]
+             ("opencode_*", "*", "deny"), ("execute", "*", "deny"), ("edit", ".git/*", "deny"), ("edit", "*/.git/*", "deny")]
+    if home:    # long output of its own commands is kept there
+        rules.append(("external_directory", str(home).replace("\\", "/") + "/data/opencode/shell/*", "allow"))
     rules += [("shell", name + " *", "deny") for name in REFUSED] + [("shell", name + ".exe *", "deny") for name in REFUSED]
     rules += [("shell", name + " *", "allow") for name in HARMLESS]
     return {
@@ -163,7 +165,7 @@ def run(question, root, model, num_ctx, think, home, emit, cancel, session="", l
     try:
         home = Path(home)
         (home / "config/opencode").mkdir(parents=True, exist_ok=True)
-        (home / "config/opencode/opencode.json").write_text(json.dumps(config(model, server.url, num_ctx, think)), encoding="utf-8")
+        (home / "config/opencode/opencode.json").write_text(json.dumps(config(model, server.url, num_ctx, think, home)), encoding="utf-8")
         env = {"XDG_%s_HOME" % name.upper(): str(home / name) for name in ("config", "data", "cache", "state")}
         for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
             env[name] = env[name.lower()] = DEAD_PROXY

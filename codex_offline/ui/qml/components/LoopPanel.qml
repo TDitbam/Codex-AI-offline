@@ -111,10 +111,10 @@ AppButton {
                 enabled: !button.on && button.s.loop_partners.length > 1
                 onPicked: function(key) { Backend.setPartner(key) }
             }
-            Note { text: button.s.loop_partner ? button.s.loop_partner + " วางงานและตรวจ ส่วน " + button.s.model + " แย้งและลงมือทำ ควรให้ตัวใหญ่เป็นคู่คิด" : "เลือกโมเดลที่สองให้ถกกันก่อนทำ และช่วยตรวจงาน" }
+            Note { text: button.s.opencode_on ? (button.s.loop_talk.length ? button.s.loop_talk[0] + " อ่านโค้ด คิด และตรวจ ส่วน " + button.s.loop_talk[1] + " แย้งและลงมือทำ ทั้งสองคุยกันเองและตัดสินใจเองทั้งหมด อ่านบทคุยได้ในแชท" : "ตัวเดียวคิดและทำเองทั้งหมด") : button.s.loop_partner ? button.s.loop_partner + " วางงานและตรวจ ส่วน " + button.s.model + " แย้งและลงมือทำ ควรให้ตัวใหญ่เป็นคู่คิด" : "เลือกโมเดลที่สองให้ถกกันก่อนทำ และช่วยตรวจงาน" }
             Text { Layout.topMargin: 6; color: Theme.text; font.bold: true; text: button.s.opencode_on ? "คำสั่งเทสต์ (ไม่ใส่ก็ได้ หาให้เอง)" : "คำสั่งเทสต์ (ต้องมี)" }
             Field { id: command; objectName: "loopTest"; placeholderText: "เช่น python -m unittest"; font.family: Theme.monoFamily }
-            Note { visible: button.s.opencode_on; text: "opencode ทำงานของคุณทีละงาน หมดแล้วหางานเอง ไม่มีเทสต์ก็เขียนเอง ค้างหรือพังจะย้อนแล้วเริ่มใหม่เอง แก้ไฟล์และรันคำสั่งโดยไม่ถาม อย่าแก้ไฟล์ในโปรเจกต์นี้ระหว่างที่มันทำ" }
+            Note { visible: button.s.opencode_on; text: "ทำงานของคุณก่อน หมดแล้วคิดต่อเอง ไม่มีเทสต์ก็เขียนเอง ค้างหรือพังจะย้อนแล้วเริ่มใหม่เอง แก้ไฟล์และรันคำสั่งโดยไม่ถาม อย่าแก้ไฟล์ในโปรเจกต์นี้ระหว่างที่มันทำ" }
             Note { visible: !button.s.opencode_on; text: "แต่ละรอบต้องผ่านเทสต์และการตรวจทาน ไม่อย่างนั้นย้อนกลับเอง AI แก้ไฟล์ในโปรเจกต์ได้โดยไม่ถาม แต่รันคำสั่งเองไม่ได้ มีแค่คำสั่งเทสต์นี้ที่รัน และเทสต์จะรันโค้ดที่ AI เขียนด้วย" }
             Note { text: "ผลทุกรอบอยู่ที่ ai-log/LOOP.md เครื่องจะไม่หลับเองระหว่างทำ แต่พับจอโน้ตบุ๊กอาจทำให้หลับได้" }
         }

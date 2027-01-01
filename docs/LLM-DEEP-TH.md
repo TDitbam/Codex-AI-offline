@@ -1,4 +1,4 @@
-# Codex AI Offline 0.9.0 | เอกสารเชิงลึกสำหรับ AI
+# Codex AI Offline 0.9.1 | เอกสารเชิงลึกสำหรับ AI
 
 เอกสารนี้ทำให้ AI เช่น Google Gemini และ NotebookLM เข้าใจโปรแกรมสามด้าน คือวิธีใช้ กลไกข้างใน และการไล่แก้ปัญหา ภาคผนวกท้ายไฟล์สร้างจากโค้ดด้วย `tools/make_llm_doc.py` ถ้าใส่ใน NotebookLM ให้ลบฉบับเก่าออกก่อน
 
@@ -189,10 +189,18 @@
 - เปิดสวิตช์ opencode แล้วแผง **ทำเอง ▾** จะมีช่องเพิ่มงาน เพิ่มและลบได้ระหว่างทำ คิวเก็บแยกตามโปรเจกต์ที่ `%APPDATA%\Codex-AI-offline\queue` ปิดโปรแกรมแล้วไม่หาย แต่ต้องเปิดสวิตช์ทำเองใหม่
 - ลำดับ: ไม่มีเทสต์หรือเทสต์ไม่ผ่าน = ให้ opencode จัดการก่อน (ทำไม่สำเร็จก็ไปต่อ) → งานของผู้ใช้ทีละงาน → หมดแล้วหางานปรับปรุงเอง ไม่พบงานจะพักแล้วหาใหม่ ไม่ต้องใส่คำสั่งเทสต์ โปรแกรมหาให้
 - ทุกงาน: ทำ → โปรแกรมตรวจโค้ดและรันเทสต์ → opencode ตรวจงานตัวเองทีละข้อ → ตรวจซ้ำ พังให้แก้ไม่เกิน 2 ครั้ง ไม่ผ่านย้อนทั้งงาน ลบหรือข้ามเทสต์เดิมถือว่าไม่ผ่าน งานที่ AI คิดเองต้องผ่านการตรวจทานอีกชั้น
-- opencode พัง ค้าง (เงียบ 15 นาที) หรือนานเกิน 60 นาที: ย้อนแล้วเริ่มงานนั้นใหม่ พลาด 3 ครั้งข้ามไปก่อน Ollama ล่ม: รอ 10 วินาทีถึง 5 นาทีแล้วลองใหม่ ไม่นับเป็นความผิดของงาน
+- opencode พัง ค้าง (เงียบ 15 นาที) หรือนานเกิน 30 นาที: ย้อนแล้วเริ่มงานนั้นใหม่ พลาด 3 ครั้งข้ามไปก่อน Ollama ล่ม: รอ 10 วินาทีถึง 5 นาทีแล้วลองใหม่ ไม่นับเป็นความผิดของงาน
 - ใช้ Git: branch `ai-loop-...` หนึ่ง commit ต่องาน ไม่ push ต้องไม่มีงานที่ยังไม่ commit ก่อนเริ่ม ถ้าไฟดับกลางงาน ส่วนที่ค้างจะอยู่ใน `git stash`
 - ห้ามแก้ไฟล์ในโปรเจกต์ระหว่างที่มันทำ เพราะโปรแกรมแยกไม่ออกว่าใครแก้ และอาจย้อนไปด้วย
 - สรุปตอนหยุดอยู่ในแชท รายละเอียดอยู่ที่ `ai-log/LOOP.md`
+
+### 3.20 AI สองตัวคุยกันเอง
+
+- ใช้เองเมื่อเปิด opencode และมีโมเดลที่ใช้เครื่องมือได้อย่างน้อยสองตัว ช่อง **AI คู่คิด** เลือก "เลือกให้เอง (สองตัวคุยกัน)", "ไม่ใช้ (ตัวเดียวทำทุกอย่าง)" หรือระบุโมเดล โมเดลที่ไฟล์ใหญ่กว่าเป็นตัวนำเสมอ
+- ตัวนำอ่านโค้ด พูดกับอีกตัว และจบด้วย JOB (ขั้นถัดไป), DONE (งานของผู้ใช้ครบ) หรือ PAUSE อีกตัวอ่านโค้ดแล้วตอบ AGREE หรือ OBJECT แย้งได้ 2 ครั้งต่อขั้น แล้วลงมือทำด้วย opencode ตัวนำตรวจ diff แล้วตอบ KEEP, FIX หรือ UNDO ตรวจได้ 3 ครั้งต่อขั้น
+- ไม่มีหัวข้อตายตัว โปรแกรมเข้าร่วมแค่บอกข้อเท็จจริง (ไฟล์ไหนเปลี่ยน มีเทสต์ใหม่ไหม เทสต์ผ่านไหม) รันเทสต์ ย้อน และ commit งานใหญ่ของผู้ใช้ถูกแบ่งเป็นหลายขั้น ไม่เกิน 10 ขั้น
+- บทคุย 30 ข้อความล่าสุดเก็บในไฟล์คิว คืนถัดไปคุยต่อจากเดิม
+- การ์ดจอ 8 GB ใส่สองโมเดลพร้อมกันไม่พอ จึงสลับโหลดทุกครั้งที่เปลี่ยนคนพูด ช้ากว่าตัวเดียวชัดเจน
 
 ## 4. กลไกข้างใน
 
@@ -363,6 +371,7 @@ core/workspace.py         ไฟล์และคำสั่ง
 | `codex_offline/core/night.py` | opencode works day and night: first the jobs of the owner, then improvements it finds itself. | Stumbled, Queue, weakened, Night |
 | `codex_offline/core/ollama.py` | Small Ollama client (standard library only), based on Streamer Suite's core/local_ai.py. | OllamaError, OllamaUnavailable, Cancelled, CancelToken, parse_url, is_cloud, OllamaClient |
 | `codex_offline/core/opencode.py` | Lets opencode (https://opencode.ai, MIT) do a whole job by itself, with a model of Ollama on this PC. | Unready, folder, program, download, config, Server, row, run |
+| `codex_offline/core/pair.py` | Two models work on a project day and night, and decide everything by talking to each other. | choice, Pair |
 | `codex_offline/core/process.py` | Starting other programs from the packaged EXE. | clean_env, popen |
 | `codex_offline/core/project.py` | What a project tells the AI: its rules file, and a guess of its test command. | rules_file, read_rules, create_rules, hook_command, suggest_test |
 | `codex_offline/core/remote.py` | Remote control from a phone on the same home network, as a small web page. | home_address, own_addresses, digest, Pairing, RemoteServer |
