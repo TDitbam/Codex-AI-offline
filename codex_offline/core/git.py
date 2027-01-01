@@ -5,10 +5,11 @@ Only start_branch and commit change the repository, and only on this PC.
 import os
 import shutil
 import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 
-from .process import NO_WINDOW, popen
+from .process import NO_WINDOW, clean_env, popen
 from .workspace import ToolError
 
 
@@ -24,6 +25,15 @@ def find_git():
     # GitHub Desktop brings its own.
     desktop = Path(os.environ.get("LOCALAPPDATA", "")) / "GitHubDesktop"
     return next((str(path) for path in sorted(desktop.glob("app-*/resources/app/git/cmd/git.exe"), reverse=True)), None)
+
+
+def environment():
+    """For commands: finds the Git of GitHub Desktop too, and fails instead of waiting for a password nobody can type."""
+    env, program = {"GIT_TERMINAL_PROMPT": "0"}, None if shutil.which("git") else find_git()
+    if program:
+        path = clean_env({"PATH": os.environ.get("PATH", "")}, getattr(sys, "_MEIPASS", None)).get("PATH", "")
+        env["PATH"] = path + os.pathsep + str(Path(program).parent)
+    return env
 
 
 def _git(workspace, *arguments, timeout=15):

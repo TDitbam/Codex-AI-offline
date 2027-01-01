@@ -5,6 +5,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from codex_offline.core.ollama import CancelToken, Cancelled
 from codex_offline.core.store import Store, new_session
@@ -196,6 +197,25 @@ class Outline(unittest.TestCase):
             text = Workspace(root).outline()
         self.assertEqual(text, "a.py (5 lines)\n  1: class A(B):\n  2:     async def go(self):\n"
                                "b.ts (4 lines)\n  1: export default function main() {}\n  2: const add = (a, b) => a")
+
+
+class Git(unittest.TestCase):
+    def test_commands_find_git_outside_the_path(self):
+        from codex_offline.core import git
+        with mock.patch.object(git.shutil, "which", return_value=None), mock.patch.object(git, "find_git", return_value=str(Path("X:/desk/git/cmd/git.exe"))):
+            env = git.environment()
+        self.assertTrue(env["PATH"].endswith(str(Path("X:/desk/git/cmd"))))
+        self.assertIn(os.environ["PATH"].split(os.pathsep)[0], env["PATH"])
+        with mock.patch.object(git.shutil, "which", return_value="git"):
+            self.assertNotIn("PATH", git.environment())
+
+    def test_git_runs_in_a_command(self):
+        from codex_offline.core import git
+        if not git.find_git():
+            self.skipTest("Git")
+        with tempfile.TemporaryDirectory() as folder:
+            code, output = Workspace(folder).run_command("git --version")
+        self.assertEqual((code, output[:11]), (0, "git version"))
 
 
 if __name__ == "__main__":

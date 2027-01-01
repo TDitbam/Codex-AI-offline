@@ -1,4 +1,4 @@
-# Codex AI Offline 0.8.0 | เอกสารเชิงลึกสำหรับ AI
+# Codex AI Offline 0.8.1 | เอกสารเชิงลึกสำหรับ AI
 
 เอกสารนี้ทำให้ AI เช่น Google Gemini และ NotebookLM เข้าใจโปรแกรมสามด้าน คือวิธีใช้ กลไกข้างใน และการไล่แก้ปัญหา ภาคผนวกท้ายไฟล์สร้างจากโค้ดด้วย `tools/make_llm_doc.py` ถ้าใส่ใน NotebookLM ให้ลบฉบับเก่าออกก่อน
 
@@ -24,7 +24,8 @@
 | โหมด "วางแผนอย่างเดียว" แก้ไฟล์ได้ถ้ากดอนุญาต | ไม่ได้เลย ต้องปิดสวิตช์ก่อน |
 | "ย้อน" ย้อนผลของคำสั่งที่รันได้ | ย้อนได้เฉพาะไฟล์ที่ AI แก้ผ่านเครื่องมือแก้ไฟล์ |
 | ย้อนได้ตลอด | ได้จนกว่าจะปิดโปรแกรมหรือเปลี่ยนโฟลเดอร์ |
-| `/commit` จะ commit ให้ | แค่ร่างข้อความ |
+| `/commit` จะ commit ให้ | แค่ร่างข้อความ ถ้าอยากให้ทำจริง พิมพ์บอกว่า commit และ push |
+| AI ในโปรแกรม push ขึ้น GitHub ไม่ได้ | ได้เมื่อสั่ง ใช้ git ในเครื่อง (รวมตัวที่มากับ GitHub Desktop) และการลงชื่อที่มีอยู่ ถามก่อนรันทุกคำสั่ง โหมดทำเอง push ไม่ได้ |
 | `ai-log` ปลอดภัยพอให้อัปโหลดได้เลย | ปิดข้อมูลลับได้เฉพาะรูปแบบที่รู้จัก ต้องอ่านทวนก่อน |
 | ใช้มือถือสั่งงานจากนอกบ้านได้ | ไม่ได้ รับเฉพาะเครือข่ายส่วนตัว |
 | กดปิดหน้าต่างแล้วโปรแกรมปิด | ไม่ โปรแกรมทำงานต่อข้างนาฬิกา ออกจริงที่เมนูคลิกขวาของไอคอน หรือปิดระบบนี้ในหน้าตั้งค่า |
@@ -325,7 +326,7 @@ core/workspace.py         ไฟล์และคำสั่ง
 | `codex_offline/core/commands.py` | What the user can type in the question: /commands and @files. | Request, custom, expand, help_text, suggest |
 | `codex_offline/core/complete.py` | Code completion in the editor: what belongs at the cursor. | clean, complete |
 | `codex_offline/core/elevation.py` | Running the app with administrator rights. Windows asks the user (UAC), not us. | is_admin, command, start_as_admin |
-| `codex_offline/core/git.py` | Git for the project: reading uncommitted changes, and the branch of the loop. | find_git, start_branch, ignored, commit, changes |
+| `codex_offline/core/git.py` | Git for the project: reading uncommitted changes, and the branch of the loop. | find_git, environment, start_branch, ignored, commit, changes |
 | `codex_offline/core/hotkeys.py` | Keyboard keys that work in every program (RegisterHotKey). From Streamer Suite. | tidy, problem, codes, key_name, HotkeyListener |
 | `codex_offline/core/images.py` | Making pictures on this PC with stable-diffusion.cpp and the Z-Image-Turbo model. | engine, model_folder, missing, fetch, download, draw, new_name |
 | `codex_offline/core/library.py` | Web pages kept on this PC and found again without internet. | Library, collect |

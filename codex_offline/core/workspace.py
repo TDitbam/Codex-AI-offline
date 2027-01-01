@@ -358,6 +358,7 @@ class Workspace:
 
     def run_command(self, command, cancel=None, timeout=COMMAND_TIMEOUT):
         """Run in PowerShell (sh elsewhere) in the project folder; returns (exit code, output)."""
+        from .git import environment    # that module needs this one
         if os.name == "nt":
             script = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8\n" + command +
                       "\n$ok = $?; if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }; if (-not $ok) { exit 1 }")
@@ -367,7 +368,7 @@ class Workspace:
             arguments, extra = ["sh", "-c", command], {"start_new_session": True}
         # A file instead of a pipe: a program left running cannot block reading.
         with tempfile.TemporaryFile() as output:
-            process = popen(arguments, {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}, cwd=self.root,
+            process = popen(arguments, {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", **environment()}, cwd=self.root,
                             stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT, **extra)
             deadline, note = time.monotonic() + timeout, ""
             while process.poll() is None:
