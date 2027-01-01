@@ -129,6 +129,7 @@ ApplicationWindow {
                     ToolTip.text: "เปิดโปรแกรมใหม่ด้วยสิทธิ์ผู้ดูแลระบบ และขอสิทธิ์ทุกครั้งที่เปิด\nคำสั่งที่คุณอนุญาตให้ AI รันจะได้สิทธิ์ admin ด้วย"
                 }
                 ImagePanel {}
+                LoopPanel { visible: !root.s.talk }
                 ProjectPanel {
                     visible: !root.s.talk
                     onOpenRules: root.leaveFile(function() { Backend.openRules() })

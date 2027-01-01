@@ -366,6 +366,36 @@ class Window(unittest.TestCase):
                 self.backend.openProject()
         self.assertEqual((self.backend.state["talk"], self.backend.state["workspace"]), (False, str(self.project)))
 
+    def test_loop(self):
+        self.backend._update(is_admin=False)
+        self.item("loopButton").clicked.emit()
+        self.backend.setLoop(True, "", " ")
+        self.assertIn("คำสั่งเทสต์", self.backend.state["loop_note"])
+        self.fake.replies = [{"calls": [call("edit_file", path="a.py", old_text="1", new_text="7")]}, {"text": "ดีขึ้น", "hang": False}, {"text": "KEEP"}]
+        self.item("loopGoal").setProperty("text", "เก่งขึ้น")
+        self.item("loopTest").setProperty("text", "exit 0")
+        switch = self.item("loopSwitch")
+        switch.setProperty("checked", True)
+        switch.toggled.emit()
+        self.assertEqual((self.backend.state["loop"], self.backend.state["busy"]), ("on", True))
+        self.assertFalse(self.backend.send("hi"))
+        self.backend.setLoop(False, "", "")
+        self.assertEqual(self.backend.state["loop"], "ending")
+        self.idle()
+        self.assertEqual(self.backend.state["loop"], "off")
+        self.assertFalse(switch.property("checked"))
+        self.assertEqual(self.backend.state["permission"], None)
+        # Off before or during round 1: either way nothing is half done.
+        self.fake.replies = [{"calls": [call("edit_file", path="a.py", old_text="1", new_text="7")]}, {"text": "ดีขึ้น"}, {"text": "KEEP"}] + \
+            [{"text": "ไม่มีอะไร"}] * 3 + [{"text": "x", "hang": True}]
+        (self.project / "a.py").write_bytes(b"x = 1\n")
+        self.backend.setLoop(True, "เก่งขึ้น", "exit 0")
+        self.wait(lambda: "ทำแล้ว 4 รอบ: เก็บ 1" in self.backend.state["loop_note"])
+        self.backend.stop()
+        self.idle()
+        self.assertEqual((self.project / "a.py").read_bytes(), b"x = 7\n")
+        self.assertEqual((self.backend.state["loop_goal"], self.backend.state["loop"]), ("เก่งขึ้น", "off"))
+
     def test_code_completion(self):
         self.backend.openFile("a.py")
         area, found = self.item("editorArea"), []

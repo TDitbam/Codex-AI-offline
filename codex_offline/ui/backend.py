@@ -20,6 +20,7 @@ from .. import __version__
 from ..core.agent import Agent, tool_of
 from ..core.complete import complete
 from ..core.elevation import is_admin, start_as_admin
+from ..core.loop import KEPT, NOTHING, UNDONE, Broken, Loop, keep_awake
 from ..core.ollama import CancelToken, Cancelled, OllamaClient, OllamaError, OllamaUnavailable
 from ..core.process import NO_WINDOW, popen
 from ..core.mcp import Servers, create_config
@@ -37,6 +38,7 @@ from .text import Highlighter, segments
 log = logging.getLogger("codex")
 FIND_CODE = tool_of("find_code", "Find code by what it does, in the whole project. Good when you do not know the exact words; search_text is for exact words.", ["query"],
                     query=("string", "What the code does, in a few English words"))
+LOOP_ROWS = 20      # rounds of the loop in one chat: a whole night in one would be slow
 CONTEXT_SIZES = (8192, 16384, 32768, 65536, 131072)
 PREFERRED_MODELS = ("qwen3.5:4b",)
 THAI_VOICE = "เครื่องนี้ยังไม่มีเสียงไทย จึงอ่านได้แค่ภาษาอังกฤษ"
@@ -66,6 +68,7 @@ class Backend(QObject):
         self.reader, self._download = Reader(), None
         self.mcp, self._embedder = Servers(self.store.folder / "mcp.json"), ""
         self._completing, self._complete_number = None, 0
+        self._loop = None
         self._reached = None    # was Ollama there at the last look?
         self._state = {
             "version": __version__, "busy": False, "status": "", "stats": "", "online": False, "models": [],
@@ -80,7 +83,7 @@ class Backend(QObject):
             "remote_on": False, "remote_urls": [], "remote_note": "", "remote_code": "", "remote_phones": 0,
             "talk": False, "project_name": "", "read_aloud": settings["read_aloud"], "read_note": "",
             "autocomplete": settings["autocomplete"], "fill_model": "", "embedder": "", "mcp": settings["mcp"], "mcp_note": "",
-            "hook_edit": "", "hook_done": "",
+            "hook_edit": "", "hook_done": "", "loop": "off", "loop_goal": "", "loop_note": "",
             "draw": "engine", "draw_percent": 0, "draw_note": "", "draw_size": "%.1f" % (images.TOTAL / 1e9),
         }
         self._remote, self._asked = None, 0
@@ -488,7 +491,7 @@ class Backend(QObject):
         self._loaded = None
         self.editorLoaded.emit("")
         self._update(workspace=root, workspace_name="แชททั่วไป" if talk else self.workspace.root.name or root, talk=talk, file="", file_error="",
-                     dirty=False, can_undo=False, undo_count=0, images=[], status="")
+                     dirty=False, can_undo=False, undo_count=0, images=[], status="", loop_note="")
         self.refreshFiles()
         self.refreshProject()
         self._show_session(new_session(root))
@@ -497,8 +500,9 @@ class Backend(QObject):
     def refreshProject(self):
         """Rules file and tests of this project."""
         if self.workspace is not None and self._state["talk"]:
-            self._update(rules="", test_command="", test_on=False, test_suggestion="", log_on=False, log_file="")
+            self._update(rules="", test_command="", test_on=False, test_suggestion="", log_on=False, log_file="", loop_goal="", loop_note="")
         elif self.workspace is not None:
+            self._update(loop_goal=str(self.store.settings["loop_goals"].get(str(self.workspace.root)) or ""))
             hooks = self.store.settings["hooks"].get(str(self.workspace.root))
             hooks = hooks if isinstance(hooks, dict) else {}
             self._update(hook_edit=str(hooks.get("edit") or ""), hook_done=str(hooks.get("done") or ""))
@@ -896,7 +900,7 @@ class Backend(QObject):
 
         def after_edit(path, cancel):
             changed.append(path)
-            return self.workspace.run_command(hook_command(state["hook_edit"], path), cancel, 60) if state["hook_edit"] else None
+            return self._edit_hook(path, cancel)
         agent.after_edit = after_edit
 
         def work():
@@ -932,13 +936,101 @@ class Backend(QObject):
         self._worker.start()
         return True
 
-    def _more_tools(self, client, cancel):
+    # ----- the AI works by itself -----
+
+    @Slot(bool, str, str)
+    def setLoop(self, on, goal, command):
+        """Off means: the running round is completed first. The Stop button ends it at once."""
+        state, command = self._state, command.strip()
+        if not on:
+            if self._loop is not None:
+                self._loop.finish()
+                self._update(loop="ending")
+            return
+        if self._loop is not None or state["busy"] or self.workspace is None or state["talk"]:
+            return
+        problem = OFFLINE if not state["online"] or not state["model"] else \
+            "โมเดลนี้ใช้เครื่องมือไม่ได้ เลือกโมเดลอื่นก่อน" if not self._ability("tools") else \
+            "ใส่คำสั่งเทสต์ก่อน AI ต้องมีตัวตรวจว่ารอบไหนทำพัง" if not command else \
+            "ปิดสิทธิ์ admin แล้วเปิดโปรแกรมใหม่ก่อน ตอนไม่มีคนเฝ้า โค้ดที่ AI เขียนไม่ควรรันด้วยสิทธิ์ admin" if state["is_admin"] else \
+            "บันทึกไฟล์ที่เปิดแก้อยู่ก่อน" if state["dirty"] else ""
+        if problem:
+            self._update(loop_note=problem)
+            return
+        root = str(self.workspace.root)
+        self.store.set("loop_goals", {**self.store.settings["loop_goals"], root: goal.strip()})
+        self.store.set("tests", {**self.store.settings["tests"], root: {"command": command, "on": state["test_on"]}})
+        self._update(loop_goal=goal.strip(), test_command=command)
+        self.reader.stop()
+        self.stopCompleting()
+        self._cancel = cancel = CancelToken()
+        client, workspace = OllamaClient(self.store.settings["url"]), self.workspace
+        worker = self._loop = Loop(
+            client, workspace, self._post, state["model"], state["num_ctx"], command, state["think"] if self._ability("thinking") else None, goal,
+            (lambda: worklog.recall(workspace, state["num_ctx"] // 4)) if state["log_on"] else (lambda: None),
+            lambda cancel: self._more_tools(client, cancel, False), self._edit_hook)
+
+        def work():
+            problem = ""
+            try:
+                worker.run(cancel)
+            except Cancelled:
+                pass
+            except Broken as error:
+                problem = str(error)
+            except Exception as error:
+                log.exception("Loop failed")
+                problem = "ผิดพลาด: %s" % error
+            self._post("loop_end", problem)
+
+        keep_awake(True)
+        self._show_session(new_session(root))
+        self._update(busy=True, loop="on", loop_note="กำลังเริ่ม", stats="", images=[])
+        self._worker = threading.Thread(target=work, daemon=True)
+        self._worker.start()
+
+    def _edit_hook(self, path, cancel):
+        """Worker thread: the user's command after a change, if there is one."""
+        hook = self._state["hook_edit"]
+        return self.workspace.run_command(hook_command(hook, path), cancel, 60) if hook else None
+
+    def _on_round(self, value):
+        if value["number"] > 1 and value["number"] % LOOP_ROWS == 1:
+            self._save()
+            self._show_session(new_session(str(self.workspace.root)))
+        self._add_row("user", text="ทำเอง รอบ %d: %s" % (value["number"], value["title"]))
+
+    def _on_round_end(self, value):
+        counts = value["counts"]
+        note = "ทำแล้ว %d รอบ: เก็บ %d ย้อน %d ไม่ได้แก้ %d" % (value["number"], counts[KEPT], counts[UNDONE], counts[NOTHING])
+        self._add_row("notice", text="%s: %s" % (value["result"], value["text"]))
+        # So the user can ask about the night in this chat.
+        self.session["history"] += [{"role": "user", "content": "(You worked alone, round %d.)" % value["number"]},
+                                    {"role": "assistant", "content": "%s: %s" % (value["result"], value["text"])}]
+        self._update(loop_note=note)
+        self._show_undo()
+        self.refreshFiles()
+        self._save()
+
+    def _on_loop_end(self, problem):
+        worker, self._loop = self._loop, None
+        keep_awake(False)
+        done = self._state["loop_note"] if worker.number else ""
+        where = " งานอยู่ใน Git branch %s" % worker.branch if worker.branch else ""
+        self._add_row("notice", text=problem or "หยุดแล้ว %s%s" % (done, where))
+        self._update(busy=False, loop="off", loop_note=problem or done + where, status=problem)
+        self._show_undo()
+        self.refreshFiles()
+        self._save()
+        self.voice.say("work_error" if problem else "work_done")
+
+    def _more_tools(self, client, cancel, mcp=True):
         """Worker thread: search by meaning and the tools of MCP servers, as far as there are any."""
         state, result = self._state, []
         if state["embedder"]:
             index = Index(self.workspace, client, state["embedder"], self.store.folder / "index", lambda text: self._post("doing", text))
             result.append((FIND_CODE, lambda args, cancel: index.search(str(args.get("query") or ""), cancel), True, ""))
-        if state["mcp"]:
+        if state["mcp"] and mcp:
             self._post("doing", "กำลังเปิด MCP...")
             try:
                 problems = self.mcp.start(self.workspace.root, cancel)

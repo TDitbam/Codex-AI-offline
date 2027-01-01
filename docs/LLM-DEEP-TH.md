@@ -1,4 +1,4 @@
-# Codex AI Offline 0.5.0 | เอกสารเชิงลึกสำหรับ AI
+# Codex AI Offline 0.6.0 | เอกสารเชิงลึกสำหรับ AI
 
 เอกสารนี้ทำให้ AI เช่น Google Gemini และ NotebookLM เข้าใจโปรแกรมสามด้าน คือวิธีใช้ กลไกข้างใน และการไล่แก้ปัญหา ภาคผนวกท้ายไฟล์สร้างจากโค้ดด้วย `tools/make_llm_doc.py` ถ้าใส่ใน NotebookLM ให้ลบฉบับเก่าออกก่อน
 
@@ -112,6 +112,25 @@
 - **hooks**: สองช่องในแผง **โปรเจกต์ ▾** `{file}` คือไฟล์ที่เพิ่งแก้ รันโดยไม่ถามเพราะผู้ใช้ใส่เอง และไม่อ่านจากไฟล์ในโปรเจกต์
 - **MCP**: เฉพาะ stdio ตั้งใน `%APPDATA%\Codex-AI-offline\mcp.json` รูปแบบ `mcpServers` เหมือนโปรแกรมอื่น ตัวอย่างในไฟล์ปิดไว้ (`"disabled": true`) ให้ AI เห็นไม่เกิน 20 เครื่องมือ
 - **ค้นตามความหมาย**: เครื่องมือ `find_code` มีเมื่อ Ollama มีโมเดล embedding ดัชนีอยู่ที่ `%APPDATA%\Codex-AI-offline\index`
+
+### 3.13 ทำเอง (loop)
+
+ปุ่ม **ทำเอง ▾** เปิดทิ้งข้ามคืนได้ แต่ละรอบ:
+
+1. เลือกปรับปรุงหนึ่งเรื่อง มุมมองหมุนไปทุกรอบ: หาบั๊ก เพิ่มเทสต์ รับมือข้อผิดพลาด เพิ่มความสามารถ ทำให้เร็ว ทำให้ใช้ง่าย ลดความซับซ้อน
+2. แก้ไฟล์ แล้วโปรแกรมรันคำสั่งเทสต์ ไม่ผ่านให้ AI แก้ได้ไม่เกิน 3 ครั้ง
+3. ถาม AI อีกครั้งแบบเริ่มใหม่ให้ตรวจทาน diff คำตอบไม่ชัดถือว่าไม่ผ่าน
+4. ผ่านทั้งสองด่านจึงเก็บ ไม่อย่างนั้นย้อนทั้งรอบ แล้วจดลง `ai-log/LOOP.md` ให้รอบถัดไปอ่าน
+
+- ปิดสวิตช์: ทำรอบที่ค้างให้จบก่อนหยุด ปุ่มหยุดในแชท: หยุดทันทีและย้อนรอบนั้น
+- ไม่มีจำนวนรอบสูงสุด Ollama ล่มจะรอแล้วลองใหม่ (10 วินาที ถึง 5 นาที)
+- เริ่มไม่ได้ถ้า: ไม่มีคำสั่งเทสต์, เทสต์ไม่ผ่านตั้งแต่แรก, เปิดสิทธิ์ admin อยู่, มีงาน Git ที่ยังไม่ commit หรือโมเดลใช้เครื่องมือไม่ได้
+- ใช้ Git: สร้าง branch `ai-loop-วันที่` commit เฉพาะรอบที่เก็บ ไม่ push ไม่ใช้ Git: แก้ในไฟล์เลย ย้อนได้จนกว่าจะปิดโปรแกรม
+- แก้ไฟล์ที่ Git ไม่เก็บ (`.gitignore`) ไม่ได้ เช่น โฟลเดอร์โปรแกรมฐาน
+- AI รันคำสั่งเองและใช้ MCP ไม่ได้ เทสต์ที่มีอยู่ก่อนเพิ่มบรรทัดได้อย่างเดียว
+- เครื่องไม่หลับเองระหว่างทำ แต่พับจอโน้ตบุ๊กอาจหลับ และ Windows Update อาจรีสตาร์ต
+- โปรแกรมที่เปิดอยู่ไม่ได้เปลี่ยนตัวเอง ถ้าให้ปรับซอร์สของโปรแกรมนี้ ต้องอ่านทวน รวม branch และสร้าง EXE ใหม่เอง
+- ตัวโมเดลไม่ได้เรียนรู้หรือฉลาดขึ้น สิ่งที่ดีขึ้นคือโค้ดและบันทึก
 
 ## 4. กลไกข้างใน
 
@@ -230,6 +249,7 @@ core/workspace.py         ไฟล์และคำสั่ง
 | `autocomplete` | `false` |
 | `hooks` | `{}` |
 | `mcp` | `false` |
+| `loop_goals` | `{}` |
 
 ## ภาคผนวก ง. ประโยคของ System TTS
 
@@ -254,8 +274,9 @@ core/workspace.py         ไฟล์และคำสั่ง
 | `codex_offline/core/commands.py` | What the user can type in the question: /commands and @files. | Request, custom, expand, help_text, suggest |
 | `codex_offline/core/complete.py` | Code completion in the editor: what belongs at the cursor. | clean, complete |
 | `codex_offline/core/elevation.py` | Running the app with administrator rights. Windows asks the user (UAC), not us. | is_admin, command, start_as_admin |
-| `codex_offline/core/git.py` | Reading the project's uncommitted changes. Nothing here changes the repository. | find_git, changes |
+| `codex_offline/core/git.py` | Git for the project: reading uncommitted changes, and the branch of the loop. | find_git, start_branch, commit, changes |
 | `codex_offline/core/images.py` | Making pictures on this PC with stable-diffusion.cpp and the Z-Image-Turbo model. | engine, model_folder, missing, fetch, download, draw, new_name |
+| `codex_offline/core/loop.py` | The AI improves a project by itself, round after round, until the user turns it off. | Broken, guard, past, verdict, Loop, keep_awake |
 | `codex_offline/core/mcp.py` | Tools of other programs over the Model Context Protocol (stdio servers only). | read_config, create_config, Server, Servers |
 | `codex_offline/core/ollama.py` | Small Ollama client (standard library only), based on Streamer Suite's core/local_ai.py. | OllamaError, OllamaUnavailable, Cancelled, CancelToken, parse_url, is_cloud, OllamaClient |
 | `codex_offline/core/process.py` | Starting other programs from the packaged EXE. | clean_env, popen |

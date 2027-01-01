@@ -78,6 +78,7 @@ class Workspace:
         if not self.root.is_dir():
             raise ToolError("ไม่พบโฟลเดอร์: %s" % root)
         self._undo, self._task = [], 0
+        self.guard = None       # guard(change) raises ToolError for changes that are not allowed now
 
     # ----- paths -----
 
@@ -227,7 +228,10 @@ class Workspace:
             raise ToolError("Nothing to change: the file already has this content.")
         diff = list(difflib.unified_diff(old_text.split("\n"), new_text.split("\n"),
                                          "a/" + path if before is not None else "(new file)", "b/" + path, lineterm=""))
-        return Change(path, before, after, diff)
+        change = Change(path, before, after, diff)
+        if self.guard is not None:
+            self.guard(change)
+        return change
 
     def prepare_write(self, path, content):
         full = self.resolve(path, writing=True)
@@ -284,6 +288,36 @@ class Workspace:
 
     def begin_task(self):
         self._task += 1
+
+    def current_changes(self):
+        return [change for change in self._undo if change.task == self._task]
+
+    def current_diff(self):
+        """What the running task changed altogether, as text; "" if that is nothing."""
+        first, last = {}, {}
+        for change in self.current_changes():
+            first.setdefault(change.path, change.before)
+            last[change.path] = change.after
+        parts = []
+        for path, before in first.items():
+            if before != last[path]:
+                old = decode(before).text if before is not None else ""
+                parts += difflib.unified_diff(old.split("\n"), decode(last[path]).text.split("\n"),
+                                              "a/" + path if before is not None else "(new file)", "b/" + path, lineterm="", n=12)
+        return "\n".join(parts)
+
+    def undo_current(self):
+        """Take back the whole running task: (paths, what went wrong or "")."""
+        paths, problem = [], ""
+        while self._undo and self._undo[-1].task == self._task:
+            left = len(self._undo)
+            try:
+                paths.append(self.undo())
+            except (ToolError, OSError) as error:
+                problem = problem or str(error)
+                if len(self._undo) == left:
+                    break
+        return paths, problem
 
     @property
     def task_changes(self):

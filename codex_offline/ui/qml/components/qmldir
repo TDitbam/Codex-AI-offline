@@ -9,6 +9,7 @@ Sidebar 1.0 Sidebar.qml
 Editor 1.0 Editor.qml
 SystemTts 1.0 SystemTts.qml
 ImagePanel 1.0 ImagePanel.qml
+LoopPanel 1.0 LoopPanel.qml
 PlanCard 1.0 PlanCard.qml
 ProjectPanel 1.0 ProjectPanel.qml
 RemotePanel 1.0 RemotePanel.qml

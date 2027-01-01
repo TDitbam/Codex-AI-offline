@@ -429,6 +429,12 @@ class Agent:
         history.append({"role": "user", "content": text, "auto": True})
         return code == 0 or last
 
+    def settle(self, cancel):
+        """After run(): are the tests green for the files as they are now?"""
+        if self._untested:
+            self._run_tests(cancel)
+        return bool(self._test_runs) and not self._untested and not self._failed
+
     def _run_tests(self, cancel):
         """(exit code, output), or None if the user refused."""
         # One answer covers the whole task; the card says so.
