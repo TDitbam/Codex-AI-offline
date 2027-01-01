@@ -10,6 +10,8 @@ Editor 1.0 Editor.qml
 SystemTts 1.0 SystemTts.qml
 ImagePanel 1.0 ImagePanel.qml
 LoopPanel 1.0 LoopPanel.qml
+WebPanel 1.0 WebPanel.qml
+LibraryPanel 1.0 LibraryPanel.qml
 PlanCard 1.0 PlanCard.qml
 ProjectPanel 1.0 ProjectPanel.qml
 RemotePanel 1.0 RemotePanel.qml

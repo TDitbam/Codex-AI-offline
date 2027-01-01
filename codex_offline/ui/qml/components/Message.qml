@@ -83,6 +83,10 @@ Item {
                         TextEdit {
                             text: piece.segment.body
                             textFormat: TextEdit.MarkdownText
+                            onLinkActivated: function(link) { Backend.openLink(link) }
+                            HoverHandler { enabled: parent.hoveredLink.length > 0; cursorShape: Qt.PointingHandCursor }
+                            ToolTip.visible: hoveredLink.length > 0
+                            ToolTip.text: hoveredLink
                             wrapMode: TextEdit.Wrap
                             readOnly: true
                             selectByMouse: true

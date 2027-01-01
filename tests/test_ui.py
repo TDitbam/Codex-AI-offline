@@ -388,6 +388,7 @@ class Window(unittest.TestCase):
         # Off before or during round 1: either way nothing is half done.
         self.fake.replies = [{"calls": [call("edit_file", path="a.py", old_text="1", new_text="7")]}, {"text": "ดีขึ้น"}, {"text": "KEEP"}] + \
             [{"text": "ไม่มีอะไร"}] * 3 + [{"text": "x", "hang": True}]
+        self.fake.replies.insert(0, {"text": "\n".join("TASK: a.py - งานที่ %s" % (name * 9) for name in "กขคง")})
         (self.project / "a.py").write_bytes(b"x = 1\n")
         self.backend.setLoop(True, "เก่งขึ้น", "exit 0")
         self.wait(lambda: "ทำแล้ว 4 รอบ: เก็บ 1" in self.backend.state["loop_note"])
@@ -395,6 +396,81 @@ class Window(unittest.TestCase):
         self.idle()
         self.assertEqual((self.project / "a.py").read_bytes(), b"x = 7\n")
         self.assertEqual((self.backend.state["loop_goal"], self.backend.state["loop"]), ("เก่งขึ้น", "off"))
+
+    def test_library(self):
+        from codex_offline.core import library, web
+        self.addCleanup(self.backend.library.forget)
+        self.ask({"text": "ok"})
+        self.idle()
+        self.assertNotIn("library_search", str(self.fake.requests[-1]["tools"]))     # nothing in it yet
+        self.item("libraryButton").clicked.emit()
+        self.wait(lambda: self.item("libraryPanel").property("opened"))
+        self.assertFalse(self.item("collectButton").property("enabled"))
+        self.item("collectAddress").setProperty("text", "https://docs.example/a/")
+        hold = threading.Event()
+        self.addCleanup(hold.set)
+
+        def fetch(url, body=None, headers=None):
+            if url.endswith("robots.txt"):
+                return url, "text/plain", b""
+            if url.endswith("/a/"):
+                return url, "text/html", "<title>คู่มือ</title><p>วิธีตั้งค่าเครื่องพิมพ์</p><a href='b'>b</a>".encode()
+            hold.wait(10)
+            return url, "text/html", b"<p>b</p>"
+        with mock.patch.object(web, "fetch", fetch), mock.patch.object(library, "PAUSE", 0):
+            self.item("collectButton").clicked.emit()
+            self.wait(lambda: "1 จาก" in self.backend.state["collect_note"])
+            self.item("collectButton").clicked.emit()       # the same button stops
+            self.assertEqual(self.backend.state["collect"], "ending")
+            hold.set()
+            self.wait(lambda: self.backend.state["collect"] == "off")
+        self.assertIn("หยุดแล้ว", self.backend.state["collect_note"])
+        self.assertEqual(self.backend.state["library_sites"][0]["label"], "https://docs.example/a/")
+        self.item("libraryPanel").setProperty("visible", False)
+        self.ask({"calls": [call("library_search", query="ตั้งค่าเครื่องพิมพ์")]}, {"calls": [call("library_read", url="https://docs.example/a/")]}, {"text": "ok"})
+        self.idle()
+        self.assertIn("วิธีตั้งค่าเครื่องพิมพ์", str(self.fake.requests[-1]["messages"][-1]))
+        self.backend.setSetting("library", False)
+        try:
+            self.ask({"text": "ok"})
+            self.idle()
+            self.assertNotIn("library_search", str(self.fake.requests[-1]["tools"]))
+        finally:
+            self.backend.setSetting("library", True)
+        self.backend.forgetSite("https://docs.example/a/")
+        self.wait(lambda: not any(row["site"] for row in self.backend.state["library_sites"]))
+
+    def test_web(self):
+        from codex_offline.core import web
+        page = ("https://news.example/a", "text/html", b"<title>T</title><p>Body</p>")
+        with mock.patch.object(web, "mwmbl", return_value=[("News", "https://news.example/a", "x")]), mock.patch.object(web, "wikipedia", return_value=[]), \
+                mock.patch.object(web, "hackernews", return_value=[]), mock.patch.object(web, "stackoverflow", return_value=[]), \
+                mock.patch.object(web, "github", return_value=[]), mock.patch.object(web, "fetch", return_value=page) as fetch:
+            self.ask({"text": "no net"})
+            self.idle()
+            self.assertNotIn("web_search", str(self.fake.requests[-1]["tools"]))
+            self.backend.setSetting("web", True)
+            try:
+                self.ask({"calls": [call("web_search", query="weather")]}, {"text": "[News](https://news.example/a)"})
+                self.idle()
+                self.assertIn("web_search", str(self.fake.requests[-1]["tools"]))
+                self.ask({"calls": [call("open_page", url="https://news.example/a")]}, {"text": "ok"})      # found by the question before
+                self.idle()
+                fetch.assert_called_once()
+                self.assertTrue(self.backend.messages.rows[-2]["ok"])
+            finally:
+                self.backend.setSetting("web", False)
+        self.backend.setWebKey(" abc ")
+        self.assertTrue(self.backend.state["web_key"])
+        self.assertNotIn("abc", self.store.settings["web_key"])
+        self.backend.setWebKey("")
+        self.assertFalse(self.backend.state["web_key"])
+        with mock.patch("codex_offline.ui.backend.QDesktopServices.openUrl") as opened:
+            for bad in ("file:///c:/windows/notepad.exe", "javascript:x", "ms-settings:"):
+                self.backend.openLink(bad)
+            opened.assert_not_called()
+            self.backend.openLink("https://example.com/")
+            opened.assert_called_once()
 
     def test_code_completion(self):
         self.backend.openFile("a.py")
@@ -415,7 +491,7 @@ class Window(unittest.TestCase):
         self.backend.setHooks("Add-Content -LiteralPath {file} -Value '# formatted'", "echo finished > done.txt")
         self.backend.setSetting("auto_edit", True)
         try:
-            self.ask({"calls": [call("write_file", path="a'b.py", content="x\n")]}, {"text": "ok"})
+            self.ask({"calls": [call("write_file", path="a'b.py", content="x = 1\n")]}, {"text": "ok"})
             self.idle()
             self.assertIn("# formatted", (self.project / "a'b.py").read_text())
             self.assertTrue((self.project / "done.txt").exists())

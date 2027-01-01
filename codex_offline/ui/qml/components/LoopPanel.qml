@@ -57,6 +57,16 @@ AppButton {
             Text { visible: text.length > 0; Layout.fillWidth: true; wrapMode: Text.Wrap; color: button.on ? Theme.text : Theme.warning; text: button.s.loop_note; textFormat: Text.PlainText }
             Text { Layout.topMargin: 6; color: Theme.text; font.bold: true; text: "อยากให้เก่งเรื่องอะไร (ไม่ใส่ก็ได้)" }
             Field { id: goal; objectName: "loopGoal"; placeholderText: "เช่น ทำให้ค้นหาเร็วขึ้นและแม่นขึ้น" }
+            Text { Layout.topMargin: 6; color: Theme.text; font.bold: true; text: "AI คู่คิด" }
+            AppComboBox {
+                objectName: "loopPartner"
+                Layout.fillWidth: true
+                items: button.s.loop_partners
+                currentKey: button.s.loop_partner
+                enabled: !button.on && button.s.loop_partners.length > 1
+                onPicked: function(key) { Backend.setPartner(key) }
+            }
+            Note { text: button.s.loop_partner ? button.s.loop_partner + " วางงานและตรวจ ส่วน " + button.s.model + " แย้งและลงมือทำ ควรให้ตัวใหญ่เป็นคู่คิด" : "เลือกโมเดลที่สองให้ถกกันก่อนทำ และช่วยตรวจงาน" }
             Text { Layout.topMargin: 6; color: Theme.text; font.bold: true; text: "คำสั่งเทสต์ (ต้องมี)" }
             Field { id: command; objectName: "loopTest"; placeholderText: "เช่น python -m unittest"; font.family: Theme.monoFamily }
             Note { text: "แต่ละรอบต้องผ่านเทสต์และการตรวจทาน ไม่อย่างนั้นย้อนกลับเอง AI แก้ไฟล์ในโปรเจกต์ได้โดยไม่ถาม แต่รันคำสั่งเองไม่ได้ มีแค่คำสั่งเทสต์นี้ที่รัน และเทสต์จะรันโค้ดที่ AI เขียนด้วย" }

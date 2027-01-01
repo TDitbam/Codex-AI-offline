@@ -87,7 +87,7 @@ class Running(Base):
         self.assertEqual(len(self.asked), 2)
 
     def test_auto_edit_still_asks_for_commands(self):
-        self.run_agent({"calls": [call("write_file", path="b.py", content="ok"), call("run_command", command="echo hi")]},
+        self.run_agent({"calls": [call("write_file", path="b.py", content="ok = 1"), call("run_command", command="echo hi")]},
                        {"text": "ok"}, auto_edit=True)
         self.assertEqual([request["kind"] for request in self.asked], ["command"])
         self.assertIn("hi", self.history[3]["content"])
@@ -205,6 +205,24 @@ class Modes(Base):
         self.run_agent({"error": "no"}, {"text": "ok"})
         self.assertEqual(len(self.history), 4)
         self.assertEqual(self.fake.requests[1]["messages"][-1]["content"], "ใหม่")
+
+
+class Circles(Base):
+    def looks(self):
+        (self.root / "b.py").write_text("y = 1\n")
+        return [{"calls": [call("read_file", path=name)]} for name in ("a.py", "b.py") * 9]
+
+    def test_looking_in_circles_ends_with_an_answer(self):
+        self.extra = {"plan_only": True}
+        self.run_agent(*self.looks()[:5], {"text": "แผน"})
+        self.assertIn("tools", self.fake.requests[4])
+        self.assertNotIn("tools", self.fake.requests[5])
+
+    def test_reminder_then_work(self):
+        self.run_agent(*self.looks()[:5], {"calls": [call("write_file", path="c.py", content="z = 1")]}, {"calls": [call("read_file", path="a.py")]}, {"text": "ok"})
+        self.assertIn("already seen", self.fake.requests[5]["messages"][-1]["content"])
+        self.assertTrue((self.root / "c.py").exists())
+        self.assertIn("tools", self.fake.requests[7])
 
 
 class Talk(Base):

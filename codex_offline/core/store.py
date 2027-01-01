@@ -9,7 +9,7 @@ from pathlib import Path
 DEFAULTS = {"url": "http://127.0.0.1:11434", "model": "", "num_ctx": 16384, "think": False,
             "auto_edit": False, "plan_only": False, "run_as_admin": False, "tts_off": [], "tts_mic": [], "tests": {}, "remote": False, "remote_phones": [], "log_off": [],
             "workspace": "", "talk": False, "read_aloud": False,
-            "autocomplete": False, "hooks": {}, "mcp": False, "loop_goals": {}}
+            "autocomplete": False, "hooks": {}, "mcp": False, "loop_goals": {}, "loop_partner": "", "web": False, "web_key": "", "library": True}
 
 
 def data_dir():

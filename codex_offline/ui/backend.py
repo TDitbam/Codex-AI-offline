@@ -14,7 +14,7 @@ from collections import deque
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QStandardPaths, Qt, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QGuiApplication, QImage
+from PySide6.QtGui import QDesktopServices, QGuiApplication, QImage
 
 from .. import __version__
 from ..core.agent import Agent, tool_of
@@ -26,10 +26,12 @@ from ..core.process import NO_WINDOW, popen
 from ..core.mcp import Servers, create_config
 from ..core.project import create_rules, hook_command, rules_file, suggest_test
 from ..core.semantic import Index
+from ..core.library import LIMITS, Library, collect
 from ..core.remote import PORT, Pairing, RemoteServer, own_addresses
 from ..core.speech import Reader, has_thai
 from ..core.store import Store, new_session
 from ..core.voice import SYSTEMS, Voice, find_cable
+from ..core.web import Web, lock_key, unlock_key
 from ..core import commands, images, worklog
 from ..core.workspace import ToolError, Workspace
 from .models import RowsModel
@@ -68,7 +70,8 @@ class Backend(QObject):
         self.reader, self._download = Reader(), None
         self.mcp, self._embedder = Servers(self.store.folder / "mcp.json"), ""
         self._completing, self._complete_number = None, 0
-        self._loop = None
+        self._loop, self._web = None, None
+        self.library, self._collecting = Library(self.store.folder / "library.db"), None
         self._reached = None    # was Ollama there at the last look?
         self._state = {
             "version": __version__, "busy": False, "status": "", "stats": "", "online": False, "models": [],
@@ -83,7 +86,9 @@ class Backend(QObject):
             "remote_on": False, "remote_urls": [], "remote_note": "", "remote_code": "", "remote_phones": 0,
             "talk": False, "project_name": "", "read_aloud": settings["read_aloud"], "read_note": "",
             "autocomplete": settings["autocomplete"], "fill_model": "", "embedder": "", "mcp": settings["mcp"], "mcp_note": "",
-            "hook_edit": "", "hook_done": "", "loop": "off", "loop_goal": "", "loop_note": "",
+            "hook_edit": "", "hook_done": "", "loop": "off", "loop_goal": "", "loop_note": "", "loop_partner": settings["loop_partner"], "loop_partners": [],
+            "web": settings["web"], "web_key": bool(settings["web_key"]),
+            "library": settings["library"], "library_pages": 0, "library_sites": [], "library_limits": list(LIMITS), "collect": "off", "collect_note": "",
             "draw": "engine", "draw_percent": 0, "draw_note": "", "draw_size": "%.1f" % (images.TOTAL / 1e9),
         }
         self._remote, self._asked = None, 0
@@ -91,6 +96,7 @@ class Backend(QObject):
                                lambda: self._post("phones"))
         self._show_phones()
         self.refreshDraw()
+        self.refreshLibrary()
         self._show_reading()
         if settings["workspace"]:
             self._update(project_name=Path(settings["workspace"]).name)
@@ -175,11 +181,25 @@ class Backend(QObject):
                 self.setSetting("model", current)
             self._update(online=True, models=names, can_think=self._ability("thinking"), can_see=self._ability("vision"),
                          status="" if names else "Ollama ยังไม่มีโมเดล ต้องโหลดไว้ก่อน เช่น ollama pull qwen3.5:4b")
+            self._show_partners()
 
         self._background(client.models, done)
 
-    def _ability(self, name):
-        return any(m["name"] == self._state["model"] and m[name] for m in self._models)
+    def _show_partners(self):
+        """Models that can work with the chosen one in the loop."""
+        names = [model["name"] for model in self._models if model["tools"] and model["name"] != self._state["model"]]
+        wanted = self.store.settings["loop_partner"]
+        self._update(loop_partners=[{"key": "", "label": "ไม่ใช้ (ตัวเดียวทำทุกอย่าง)"}] + [{"key": name, "label": name} for name in names],
+                     loop_partner=wanted if wanted in names else "")
+
+    @Slot(str)
+    def setPartner(self, name):
+        if not self._state["busy"]:
+            self.store.set("loop_partner", name)
+            self._show_partners()
+
+    def _ability(self, name, model=""):
+        return any(m["name"] == (model or self._state["model"]) and m[name] for m in self._models)
 
     @Slot()
     def startOllama(self):
@@ -200,7 +220,7 @@ class Backend(QObject):
     def setSetting(self, key, value):
         if key == "num_ctx":
             value = int(value)
-        elif key in ("think", "auto_edit", "plan_only", "autocomplete", "mcp"):
+        elif key in ("think", "auto_edit", "plan_only", "autocomplete", "mcp", "web", "library"):
             value = bool(value)
         elif key != "model" or not value:
             return
@@ -208,9 +228,77 @@ class Backend(QObject):
         self._update(**{key: value})
         if key == "model":
             self._update(can_think=self._ability("thinking"), can_see=self._ability("vision"))
+            self._show_partners()
         elif key == "mcp" and not value and not self._state["busy"]:
             self.mcp.close()
             self._update(mcp_note="")
+
+    @Slot(str)
+    def setWebKey(self, key):
+        """The user's own key for the search of Ollama; only Windows can read what is saved."""
+        try:
+            self.store.set("web_key", lock_key(key.strip()))
+        except OSError as error:
+            self._update(status="บันทึกคีย์ไม่ได้: %s" % error)
+        self._update(web_key=bool(self.store.settings["web_key"]))
+
+    # ----- the offline library -----
+
+    @Slot()
+    def refreshLibrary(self):
+        try:
+            sites = self.library.sites()
+        except ToolError as error:
+            self._update(collect_note=str(error))
+            return
+        self._update(library_pages=sum(pages for _site, pages in sites),
+                     library_sites=[{"site": site, "label": site or "หน้าที่ AI เปิดอ่าน", "pages": pages} for site, pages in sites])
+
+    @Slot(str, int)
+    def collectSite(self, address, limit):
+        """Save the pages below an address the user typed."""
+        if self._collecting is not None or not address.strip() or limit not in LIMITS:
+            return
+        cancel = self._collecting = CancelToken()
+        self._update(collect="on", collect_note="กำลังถามเว็บว่าเก็บได้ไหม...")
+
+        def done(result, error):
+            self._collecting = None
+            self.refreshLibrary()
+            if isinstance(error, Cancelled):
+                note = "หยุดแล้ว หน้าที่เก็บไปแล้วยังอยู่"
+            elif error is not None:
+                note = "เก็บไม่ได้: %s" % error
+            else:
+                note = "เก็บแล้ว %d หน้า" % result[0] + (" แล้วหยุดก่อน: %s" % result[1] if result[1] else "")
+            self._update(collect="off", collect_note=note)
+        self._background(lambda: collect(address, self.library, limit, cancel, lambda *now: self._post("collected", now)), done)
+
+    def _on_collected(self, now):
+        if self._collecting is not None:
+            self._update(collect_note="%d จากไม่เกิน %d หน้า: %s" % now)
+
+    @Slot()
+    def stopCollecting(self):
+        if self._collecting is not None:
+            self._collecting.set()
+            self._update(collect="ending")
+
+    @Slot(str)
+    def forgetSite(self, site):
+        if self._collecting is None:
+            self._background(lambda: self.library.forget(site), lambda _result, error: self._forgotten(error))
+
+    def _forgotten(self, error):
+        self.refreshLibrary()
+        self._update(collect_note="" if error is None else "ลบไม่ได้: %s" % error)
+
+    @Slot(str)
+    def openLink(self, url):
+        """A link the user pressed, in the normal browser."""
+        address = QUrl(url)
+        if address.scheme() in ("http", "https") and address.host():
+            QDesktopServices.openUrl(address)
 
     @Slot(bool)
     def setRunAsAdmin(self, wanted):
@@ -890,11 +978,20 @@ class Backend(QObject):
         think = state["think"] if self._ability("thinking") else None
         client, model = OllamaClient(self.store.settings["url"]), state["model"]
         can_draw = state["draw"] == "ready" and (state["talk"] or request.draw)
+        self._web = None
+        library = Library(self.library.path, state["num_ctx"] // 3) if state["library"] and tools else None
+        if state["web"] and tools:
+            # Addresses the user gave or that were found earlier in this chat may be opened.
+            said = "\n".join(message["content"] for message in history if message["role"] == "user")
+            self._web = Web(unlock_key(self.store.settings["web_key"]), not state["talk"], state["num_ctx"] // 3, said, self.session.get("urls") or (), library)
         agent = Agent(client, self.workspace, self._post,
                       lambda request: self._ask(request, cancel),
                       plan, state["test_command"] if state["test_on"] else "", recall,
                       request.plan_only or state["plan_only"], self.session.get("summary") or "", state["can_see"], state["talk"],
-                      (lambda prompt, shape, cancel: self._draw(client, model, prompt, shape, cancel)) if can_draw else None)
+                      (lambda prompt, shape, cancel: self._draw(client, model, prompt, shape, cancel)) if can_draw else None, web=self._web)
+
+        if library is not None and state["library_pages"]:
+            agent.add_tools(library.tools())
 
         changed, project = [], tools and not state["talk"] and request.kind == "ask"
 
@@ -968,7 +1065,8 @@ class Backend(QObject):
         worker = self._loop = Loop(
             client, workspace, self._post, state["model"], state["num_ctx"], command, state["think"] if self._ability("thinking") else None, goal,
             (lambda: worklog.recall(workspace, state["num_ctx"] // 4)) if state["log_on"] else (lambda: None),
-            lambda cancel: self._more_tools(client, cancel, False), self._edit_hook)
+            lambda cancel: self._more_tools(client, cancel, False), self._edit_hook,
+            state["loop_partner"], state["think"] if state["loop_partner"] and self._ability("thinking", state["loop_partner"]) else None)
 
         def work():
             problem = ""
@@ -993,6 +1091,16 @@ class Backend(QObject):
         """Worker thread: the user's command after a change, if there is one."""
         hook = self._state["hook_edit"]
         return self.workspace.run_command(hook_command(hook, path), cancel, 60) if hook else None
+
+    def _on_planning(self, title):
+        self._add_row("user", text="ทำเอง วางงาน: " + title)
+
+    def _on_speaker(self, name):
+        rows = self._messages.rows
+        if rows and rows[-1]["role"] == "assistant" and rows[-1]["text"].endswith("**\n\n"):
+            self._messages.change(len(rows) - 1, text="**%s**\n\n" % name, segments=segments("**%s**" % name))
+        else:
+            self._add_row("assistant", text="**%s**\n\n" % name)
 
     def _on_round(self, value):
         if value["number"] > 1 and value["number"] % LOOP_ROWS == 1:
@@ -1122,6 +1230,9 @@ class Backend(QObject):
 
     def _on_finished(self, status):
         self._answer = None
+        if self._web is not None:
+            self.session["urls"] = ((self.session.get("urls") or []) + self._web.found)[-300:]
+            self.refreshLibrary()
         if status and status != "หยุดแล้ว":
             self._add_row("notice", text=status)
         if status != "หยุดแล้ว":  # the user who pressed Stop knows
@@ -1138,6 +1249,7 @@ class Backend(QObject):
         """Stop the worker and keep the conversation."""
         self.reader.stop()
         self.stopDownload()
+        self.stopCollecting()
         self.stopCompleting()
         if self._remote is not None:
             self._remote.close()

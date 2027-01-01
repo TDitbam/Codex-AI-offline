@@ -1,4 +1,4 @@
-# Codex AI Offline 0.6.0 | เอกสารเชิงลึกสำหรับ AI
+# Codex AI Offline 0.7.0 | เอกสารเชิงลึกสำหรับ AI
 
 เอกสารนี้ทำให้ AI เช่น Google Gemini และ NotebookLM เข้าใจโปรแกรมสามด้าน คือวิธีใช้ กลไกข้างใน และการไล่แก้ปัญหา ภาคผนวกท้ายไฟล์สร้างจากโค้ดด้วย `tools/make_llm_doc.py` ถ้าใส่ใน NotebookLM ให้ลบฉบับเก่าออกก่อน
 
@@ -17,8 +17,8 @@
 | เข้าใจผิดว่า | ความจริง |
 |---|---|
 | สร้างรูปผ่าน Ollama | ไม่ใช่ ใช้ stable-diffusion.cpp แยกต่างหาก และพักโมเดลแชทระหว่างสร้าง |
-| แชททั่วไปค้นเว็บหรืออ่านไฟล์ได้ | ไม่ได้ |
-| ต้องมี API key หรือเน็ต | ไม่ต้อง ใช้ Ollama ในเครื่อง และไม่แสดงโมเดลแบบ cloud |
+| แชททั่วไปอ่านไฟล์ในเครื่องได้ | ไม่ได้ ส่วนค้นเว็บได้เมื่อเปิดสวิตช์ |
+| ต้องมี API key หรือเน็ต | ไม่ต้อง ใช้ Ollama ในเครื่อง เน็ตใช้เฉพาะเมื่อผู้ใช้เปิดค้นเว็บ และไม่แสดงโมเดลแบบ cloud |
 | ตัวติดตั้งมีโมเดลมาด้วย | ไม่มี ต้องลง Ollama และโมเดลเอง |
 | เปิด "แก้ไฟล์โดยไม่ต้องถาม" แล้วคำสั่งรันเองด้วย | ไม่ คำสั่งยังถามทุกครั้ง ยกเว้นรันเทสต์ซ้ำในงานเดียวกัน |
 | โหมด "วางแผนอย่างเดียว" แก้ไฟล์ได้ถ้ากดอนุญาต | ไม่ได้เลย ต้องปิดสวิตช์ก่อน |
@@ -117,11 +117,13 @@
 
 ปุ่ม **ทำเอง ▾** เปิดทิ้งข้ามคืนได้ แต่ละรอบ:
 
-1. เลือกปรับปรุงหนึ่งเรื่อง มุมมองหมุนไปทุกรอบ: หาบั๊ก เพิ่มเทสต์ รับมือข้อผิดพลาด เพิ่มความสามารถ ทำให้เร็ว ทำให้ใช้ง่าย ลดความซับซ้อน
+1. วางงานก่อน: อ่านโค้ดแล้วเขียนรายการไม่เกิน 4 งาน มุมมองหมุนไปทุกครั้ง: หาบั๊ก เพิ่มเทสต์ รับมือข้อผิดพลาด เพิ่มความสามารถ ทำให้เร็ว ทำให้ใช้ง่าย ลดความซับซ้อน งานที่คล้ายของเดิมถูกตัดทิ้ง จากนั้นหนึ่งรอบทำหนึ่งงาน
 2. แก้ไฟล์ แล้วโปรแกรมรันคำสั่งเทสต์ ไม่ผ่านให้ AI แก้ได้ไม่เกิน 3 ครั้ง
-3. ถาม AI อีกครั้งแบบเริ่มใหม่ให้ตรวจทาน diff คำตอบไม่ชัดถือว่าไม่ผ่าน
+3. ถาม AI อีกครั้งแบบเริ่มใหม่ให้ตรวจทาน diff ตอบได้ว่าเก็บ ให้แก้เพิ่ม (ไม่เกิน 2 ครั้ง) หรือย้อน คำตอบไม่ชัดถือว่าไม่ผ่าน
 4. ผ่านทั้งสองด่านจึงเก็บ ไม่อย่างนั้นย้อนทั้งรอบ แล้วจดลง `ai-log/LOOP.md` ให้รอบถัดไปอ่าน
 
+- **AI คู่คิด**: เลือกโมเดลที่สองได้ คู่คิดเสนองาน โมเดลหลักอ่านโค้ดแล้วแย้ง คู่คิดตัดสิน โมเดลหลักลงมือ คู่คิดตรวจ บทคุยอยู่ในแชท แนะนำให้ตัวใหญ่เป็นคู่คิด เช่น หลัก `qwen3.5:4b` คู่คิด `gemma4:12b` การ์ดจอ 8 GB ใส่พร้อมกันไม่พอ จึงสลับโหลด (ราว 4 และ 12-18 วินาทีบน RTX 4060 Laptop)
+- ไม่พบงานครบทุกมุม จะพัก 5 นาทีก่อนดูใหม่
 - ปิดสวิตช์: ทำรอบที่ค้างให้จบก่อนหยุด ปุ่มหยุดในแชท: หยุดทันทีและย้อนรอบนั้น
 - ไม่มีจำนวนรอบสูงสุด Ollama ล่มจะรอแล้วลองใหม่ (10 วินาที ถึง 5 นาที)
 - เริ่มไม่ได้ถ้า: ไม่มีคำสั่งเทสต์, เทสต์ไม่ผ่านตั้งแต่แรก, เปิดสิทธิ์ admin อยู่, มีงาน Git ที่ยังไม่ commit หรือโมเดลใช้เครื่องมือไม่ได้
@@ -131,6 +133,24 @@
 - เครื่องไม่หลับเองระหว่างทำ แต่พับจอโน้ตบุ๊กอาจหลับ และ Windows Update อาจรีสตาร์ต
 - โปรแกรมที่เปิดอยู่ไม่ได้เปลี่ยนตัวเอง ถ้าให้ปรับซอร์สของโปรแกรมนี้ ต้องอ่านทวน รวม branch และสร้าง EXE ใหม่เอง
 - ตัวโมเดลไม่ได้เรียนรู้หรือฉลาดขึ้น สิ่งที่ดีขึ้นคือโค้ดและบันทึก
+
+### 3.14 ค้นเว็บ
+
+- ปุ่ม **ค้นเว็บ ▾** ปิดไว้ตั้งแต่แรก ใช้ได้ทั้งแชททั่วไปและโปรเจกต์ ต้องเป็นโมเดลที่ใช้เครื่องมือได้ โหมดทำเองไม่ใช้เว็บ
+- `web_search` ถามพร้อมกัน: Mwmbl (ค้นเว็บโอเพนซอร์ส), Wikipedia ไทยหรืออังกฤษ, Hacker News และตอนทำโปรเจกต์เพิ่ม Stack Overflow กับ GitHub ถ้าขอข่าวจะอ่านฟีดทางการของ BBC ไทย, Thai PBS, มติชน, ข่าวสด, The Standard, ประชาไท, Blognone, BBC, The Guardian, NPR, Al Jazeera, Ars Technica แล้วจัดอันดับเอง
+- ไม่ต้องสมัคร ถ้าใส่ API key ฟรีของ Ollama จะค้นทั้งเว็บผ่าน ollama.com เพิ่ม คีย์เข้ารหัสด้วย Windows (DPAPI)
+- ไม่ใช้ Google เพราะ API ค้นทั้งเว็บของ Google ปิดรับคนใหม่และประกาศเลิกวันที่ 1 มกราคม 2027
+- `open_page` อ่านหน้าเว็บสาธารณะเป็นข้อความ ยาวแบ่งเป็นตอน เปิดได้เฉพาะที่อยู่จากผลค้น จากหน้าที่เปิดแล้ว หรือที่ผู้ใช้พิมพ์ ไม่เข้าที่อยู่ในบ้านหรือเครื่องนี้
+- อ่านไม่ได้: หน้าที่ต้องล็อกอิน, เว็บที่ปฏิเสธโปรแกรม (HTTP 403), PDF, หน้าที่ต้องใช้ JavaScript
+- คำค้นถูกตัดรหัสและอีเมลที่รู้จักก่อนส่ง กดลิงก์ในคำตอบเพื่อเปิดในเบราว์เซอร์ปกติ
+
+### 3.15 คลังออฟไลน์
+
+- ปุ่ม **คลัง ▾** เก็บหน้าเว็บที่ AI เปิดด้วย `open_page` ไว้ใน `library.db` (SQLite FTS5 แบบ trigram จึงค้นไทยได้โดยไม่ต้องตัดคำ) เปิดไว้ตั้งแต่แรก เก็บหน้าที่ AI เปิดล่าสุด 3,000 หน้า
+- ผู้ใช้ใส่ที่อยู่เว็บแล้วกด "เริ่มเก็บ" ได้ เก็บเฉพาะหน้าใต้ที่อยู่นั้น ไม่เกิน 50, 200 หรือ 500 หน้า ทีละหน้า ห่างกันอย่างน้อย 1 วินาที ทำตาม robots.txt, noindex และ nofollow และหยุดเมื่อเว็บปฏิเสธ
+- AI ใช้ `library_search` และ `library_read` ได้แม้ปิดค้นเว็บหรือไม่มีเน็ต เครื่องมือนี้มีให้เมื่อคลังไม่ว่าง โหมดทำเองไม่ใช้คลัง AI สั่งเก็บเว็บเองไม่ได้
+- ไม่เก็บ: หน้าที่ต้องล็อกอิน, หน้าที่ต้องใช้ JavaScript, PDF, ลิงก์ที่มี `?`
+- คลังตอบได้เฉพาะเรื่องที่เคยเก็บ และข้อมูลอาจเก่า ทุกผลมีวันที่เก็บ
 
 ## 4. กลไกข้างใน
 
@@ -189,7 +209,7 @@ core/workspace.py         ไฟล์และคำสั่ง
 
 1. แก้ให้น้อยที่สุด และเพิ่มเทสต์ให้พฤติกรรมใหม่
 2. ห้ามแตะหน้าจอจากเธรดทำงาน ให้ส่งเหตุการณ์ผ่าน `Backend._post`
-3. ไม่เพิ่มการต่อเน็ต ยกเว้นการดาวน์โหลดโมเดลรูปที่ผู้ใช้กดเอง
+3. ไม่เพิ่มการต่อเน็ต ยกเว้นการดาวน์โหลดโมเดลรูปที่ผู้ใช้กดเอง การค้นเว็บที่ผู้ใช้เปิดสวิตช์เอง และการเก็บเว็บที่ผู้ใช้กดเอง
 4. คำสั่งของ AI ต้องถามผู้ใช้เสมอ
 5. ห้ามใส่รหัส อีเมล หรือ IP จริงในโค้ดและเอกสาร
 6. ก่อนออก Release ให้รัน `tools/make_llm_doc.py` ปรับเอกสารนี้ และร่าง `RELEASE_DRAFT_TH.md`
@@ -225,6 +245,10 @@ core/workspace.py         ไฟล์และคำสั่ง
 | `update_plan` | current, steps | Show the user your plan for a longer task, and which step you are working on. | ไม่ได้ |
 | `remember` | text | Save one lasting fact about this project for future chats. | ไม่ได้ |
 | `create_image` | prompt, shape | Make a picture and show it to the user. Not for sexual pictures or for fakes of real people. | ไม่ได้ |
+| `web_search` | query, news | Search the internet. Returns titles, addresses and short extracts; read a good one with open_page. | ได้ |
+| `open_page` | url, part | Read a web page from the search results, from another page or from the user. | ได้ |
+| `library_search` | query | Search the web pages saved on this PC. Works without internet. Read a good result with library_read and name its address as the source. | ได้ |
+| `library_read` | url, part | Read a saved web page found with library_search. | ได้ |
 
 ## ภาคผนวก ค. ค่าเริ่มต้นใน settings.json
 
@@ -250,6 +274,10 @@ core/workspace.py         ไฟล์และคำสั่ง
 | `hooks` | `{}` |
 | `mcp` | `false` |
 | `loop_goals` | `{}` |
+| `loop_partner` | `""` |
+| `web` | `false` |
+| `web_key` | `""` |
+| `library` | `true` |
 
 ## ภาคผนวก ง. ประโยคของ System TTS
 
@@ -271,12 +299,14 @@ core/workspace.py         ไฟล์และคำสั่ง
 |---|---|---|
 | `codex_offline/__init__.py` | Codex AI Offline: a coding assistant that runs on local Ollama models. |  |
 | `codex_offline/core/agent.py` | The coding agent: model -> tools -> model ... until the model answers without a tool. | tool_of, system_prompt, size_of, fit, plan_text, remind, with_images, extra_arguments, arguments_of, Agent |
+| `codex_offline/core/check.py` | Finds what a change broke, without running any code: syntax, unknown names, and names other files still use. | Module, new_problems |
 | `codex_offline/core/commands.py` | What the user can type in the question: /commands and @files. | Request, custom, expand, help_text, suggest |
 | `codex_offline/core/complete.py` | Code completion in the editor: what belongs at the cursor. | clean, complete |
 | `codex_offline/core/elevation.py` | Running the app with administrator rights. Windows asks the user (UAC), not us. | is_admin, command, start_as_admin |
-| `codex_offline/core/git.py` | Git for the project: reading uncommitted changes, and the branch of the loop. | find_git, start_branch, commit, changes |
+| `codex_offline/core/git.py` | Git for the project: reading uncommitted changes, and the branch of the loop. | find_git, start_branch, ignored, commit, changes |
 | `codex_offline/core/images.py` | Making pictures on this PC with stable-diffusion.cpp and the Z-Image-Turbo model. | engine, model_folder, missing, fetch, download, draw, new_name |
-| `codex_offline/core/loop.py` | The AI improves a project by itself, round after round, until the user turns it off. | Broken, guard, past, verdict, Loop, keep_awake |
+| `codex_offline/core/library.py` | Web pages kept on this PC and found again without internet. | Library, collect |
+| `codex_offline/core/loop.py` | The AI improves a project by itself, round after round, until the user turns it off. | Broken, guard, past, tasks_in, verdict, Loop, keep_awake |
 | `codex_offline/core/mcp.py` | Tools of other programs over the Model Context Protocol (stdio servers only). | read_config, create_config, Server, Servers |
 | `codex_offline/core/ollama.py` | Small Ollama client (standard library only), based on Streamer Suite's core/local_ai.py. | OllamaError, OllamaUnavailable, Cancelled, CancelToken, parse_url, is_cloud, OllamaClient |
 | `codex_offline/core/process.py` | Starting other programs from the packaged EXE. | clean_env, popen |
@@ -286,6 +316,7 @@ core/workspace.py         ไฟล์และคำสั่ง
 | `codex_offline/core/speech.py` | Reads the AI's answers aloud with the voices of Windows. Nothing here uses the internet. | has_thai, pieces, Reader |
 | `codex_offline/core/store.py` | Settings and saved chats: JSON files in %APPDATA%\Codex-AI-offline. | data_dir, Store, new_session |
 | `codex_offline/core/voice.py` | System TTS: short spoken notices, so the user need not watch the window. | find_cable, play, Voice |
+| `codex_offline/core/web.py` | Our own web search: asks several open sources at once and ranks the answers, without an account. | public_address, fetch, decode, readable, mwmbl, wikipedia, stackoverflow, github, hackernews, topic, news, ollama, words_of, pieces_of, likeness, part_of, rank, Web, lock_key, unlock_key |
 | `codex_offline/core/worklog.py` | The project's work log and memory: Markdown files that people, Git and the AI can read. | clean, record, today, append, newest, recall, note, create_memory |
 | `codex_offline/core/workspace.py` | The project folder the AI works in: reading, searching, changing files, running commands. | ToolError, TextFile, Change, decode, Workspace |
 | `codex_offline/ui/app.py` | Starts Qt Quick and shows the window. | OfflineNetwork, setup_logging, create, self_test, hand_over, main |

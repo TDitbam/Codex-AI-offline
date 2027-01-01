@@ -5,6 +5,7 @@ import platform
 import re
 from pathlib import Path
 
+from .check import new_problems
 from .ollama import Cancelled, OllamaError
 from .project import read_rules
 from .workspace import ToolError
@@ -12,7 +13,9 @@ from .worklog import note
 
 MAX_ROUNDS = 30
 MAX_FIXES = 3       # times the AI may repair its work after failing tests
+MAX_CHECKS = 2      # times the AI is sent back because its change broke something
 MAX_REPEATS = 3     # the same call again and again: a small model is stuck
+MAX_LOOKS = 3       # rounds that only look at what was already seen: going in circles
 MAX_STEPS = 12
 IMAGE_TOKENS = 1200  # rough cost of one picture
 READING = ("list_files", "read_file", "search_text", "outline")
@@ -37,9 +40,11 @@ Rules:
 {tests}{memory}{plan_only}{rules}{recall}{summary}"""
 TALK = """You are a friendly assistant running locally on the user's PC. The user wants to talk about anything: questions, ideas, writing, translation, everyday problems.
 Reply in the language the user writes in (Thai by default), in simple words. Be short unless the user wants more.
-- You have no internet and do not know the news. Say so when it matters. Say when you are not sure; never invent facts, sources or links.
+{web}- Say when you are not sure; never invent facts, sources or links.
 - You cannot see the user's files. For work on code the user can open a project in this app.
 {draw}{summary}"""
+NO_WEB = """- You have no internet and do not know the news. Say so when it matters. The user can turn on "ค้นเว็บ" at the top.
+"""
 DRAW = """- When the user wants a picture, call create_image. Describe the picture yourself in English, in detail. After it is made, say one short sentence; the user already sees the picture.
 """
 CANNOT_DRAW = """- You cannot make pictures now. If the user wants one, tell them to press the button "สร้างรูป" at the top.
@@ -117,7 +122,7 @@ MAX_IMAGES = 4      # for one question
 SCHEMAS = {tool["function"]["name"]: tool["function"]["parameters"] for tool in TOOLS + [IMAGE_TOOL]}
 
 
-def system_prompt(workspace, open_file="", test_command="", rules=("", "", False), recall=None, plan_only=False, summary=""):
+def system_prompt(workspace, open_file="", test_command="", rules=("", "", False), recall=None, plan_only=False, summary="", web=""):
     try:
         names = [name + ("/" if is_dir else "") for name, is_dir in workspace.children()]
     except ToolError:
@@ -129,7 +134,7 @@ def system_prompt(workspace, open_file="", test_command="", rules=("", "", False
     return PROMPT.format(memory=MEMORY if recall is not None else "",
                          recall=(NOTES.format(memory=old["memory"]) if old.get("memory") else "") +
                                 (LOG.format(log=old["log"]) if old.get("log") else ""),
-                         plan_only=PLAN_ONLY if plan_only else "", summary=SUMMARY.format(summary=summary) if summary else "",
+                         plan_only=web + (PLAN_ONLY if plan_only else ""), summary=SUMMARY.format(summary=summary) if summary else "",
                          tests=TESTS.format(command=test_command) if test_command else "",
                          rules=RULES.format(name=name, text=text) if name else "", root=workspace.root, system=platform.system(), files=files,
                          shell="Windows PowerShell 5.1 (no && or ||)" if windows else "sh",
@@ -273,13 +278,14 @@ class Agent:
     """
 
     def __init__(self, client, workspace, emit, ask, plan=None, test_command="", recall=None,
-                 plan_only=False, summary="", vision=False, talk=False, draw=None, extra=(), after_edit=None):
+                 plan_only=False, summary="", vision=False, talk=False, draw=None, extra=(), after_edit=None, web=None):
         """``recall``: what to remember from earlier chats (worklog.recall); None when the log is off.
 
         ``talk``: a chat about anything, without the project and its tools.
         ``draw(prompt, shape, cancel)``: makes a picture and returns its path; None when that is not possible.
         ``extra``: more tools, (definition, run(arguments, cancel) -> text, only reads, title of the question or "").
         ``after_edit(path, cancel)``: the user's own command after each change, (exit code, output), or None.
+        ``web``: a web.Web when the user lets the AI use the internet.
         """
         self.talk, self.draw, self._images = talk, draw, 0
         self.extra = {}
@@ -291,13 +297,16 @@ class Agent:
         hidden = {"edit_file", "write_file", "run_command", "update_plan", "remember"} if plan_only else \
             {"remember"} if recall is None else set()
         self.tools = [] if talk else [tool for tool in TOOLS if tool["function"]["name"] not in hidden]
-        self.add_tools(extra)
+        self.web = web
+        self.add_tools([*extra, *(web.tools() if web else ())])
         if draw is not None:
             self.tools.append(IMAGE_TOOL)
         self._untested = False      # changed since the tests last ran
         self._test_runs = 0
+        self._unchecked, self._checks, self._broken = False, 0, ""
         self._refused = set()       # commands the user said no to in this task
         self._last, self._repeats = None, 0
+        self._seen, self._looks = set(), 0      # what was read since the last change
         self._failed = ""           # what to tell the user if the tests stay red
 
     def add_tools(self, extra):
@@ -319,11 +328,12 @@ class Agent:
         def system_message():
             if self.talk:
                 return {"role": "system", "content": TALK.format(
+                    web=self.web.rules() if self.web and tools else NO_WEB,
                     draw=DRAW if self.draw is not None and tools else CANNOT_DRAW,
                     summary=SUMMARY.format(summary=self.summary) if self.summary else "")}
             return {"role": "system", "content": system_prompt(
                 self.workspace, open_file, self.test_command if tools and not self.plan_only else "", rules, self.recall,
-                self.plan_only, self.summary)}
+                self.plan_only, self.summary, self.web.rules() if self.web and tools else "")}
 
         system = system_message()
         longest = num_ctx * 3 // 8  # room for the answer
@@ -360,13 +370,18 @@ class Agent:
             if stats.get("done_reason") == "length":
                 self.emit("notice", "คำตอบถูกตัดเพราะ context เต็ม ลองเพิ่ม Context หรือเริ่มแชทใหม่")
             if not calls:
-                if self._tests_settled(history, cancel):
-                    return self._failed
+                if self._code_settled(history, cancel) and self._tests_settled(history, cancel):
+                    return self._failed or self._broken
                 continue
+            if talk_only and not self.plan_only:
+                history.pop()
+                self.emit("notice", "AI วนดูไฟล์เดิมซ้ำ ๆ จึงหยุดให้ ลองพิมพ์บอกให้ชัดขึ้น หรือใช้โมเดลที่ใหญ่กว่า")
+                return self._failed if self._tests_settled(history, cancel) else "เทสต์ยังไม่ผ่าน"
             if talk_only:
                 history.pop()
                 self.emit("notice", "โมเดลนี้ไม่ยอมตอบเป็นแผน ลองพิมพ์ขอแผนอีกครั้ง หรือใช้โมเดลที่ใหญ่กว่า")
                 return self._failed
+            circling = self._circling(calls)
             self._repeats = self._repeats + 1 if calls == self._last else 1
             self._last = calls
             for index, call in enumerate(calls):
@@ -379,6 +394,11 @@ class Agent:
                         history.append(self._result(left, "The user pressed Stop. This may not have finished."))
                     raise
                 history.append(self._result(call, content))
+            if circling:
+                # Without tools the next round has to be an answer; when work is expected, one reminder comes first.
+                self._blocked = self.plan_only or self.talk or self._looks > MAX_LOOKS + 1
+                history[-1]["content"] += "\n\n(You have already seen all of this. Do not look again: %s now.)" % (
+                    "answer" if self._blocked else "make the change, or answer,")
             if self._repeats >= MAX_REPEATS:
                 self._last = None
                 if self._tests_settled(history, cancel):
@@ -386,6 +406,18 @@ class Agent:
                     return self._failed
         self.emit("notice", "หยุดหลังทำงานครบ %d รอบ พิมพ์ \"ทำต่อ\" ถ้าต้องการให้ทำต่อ" % MAX_ROUNDS)
         return self._failed
+
+    def _circling(self, calls):
+        """Has the model only repeated earlier looks for several rounds?"""
+        keys = {json.dumps(call.get("function"), sort_keys=True, ensure_ascii=False) for call in calls}
+        names = {str((call.get("function") or {}).get("name")) for call in calls}
+        if not names <= set(READING) | {name for name, entry in self.extra.items() if entry[2]}:
+            self._seen.clear()
+            self._looks = 0
+            return False
+        self._looks = self._looks + 1 if keys <= self._seen else 0
+        self._seen |= keys
+        return self._looks >= MAX_LOOKS
 
     def compact(self, history, count, model, num_ctx, cancel, think=None):
         """Replace the first ``count`` messages with a summary that stays in the system prompt."""
@@ -408,6 +440,24 @@ class Agent:
         self.summary = reply["content"].strip()
         del history[:count]
         self.emit("summary", self.summary)
+
+    def _code_settled(self, history, cancel):
+        """Look for what the changes broke. False: the model should go on and repair it."""
+        if not self._unchecked:
+            return True
+        self._unchecked = False
+        found = new_problems(self.workspace, cancel)
+        self._broken = "โค้ดที่แก้ยังมีจุดที่พัง กดที่แถวตรวจโค้ดเพื่อดูรายละเอียด" if found else ""
+        if not found:
+            return True
+        self._report("ตรวจโค้ด  พบ %d จุดที่พัง" % len(found), False, "\n".join(found))
+        if self._checks >= MAX_CHECKS:
+            return True
+        self._checks += 1
+        history.append({"role": "user", "auto": True, "content":
+                        "(Automatic message from the app, not the user.) The work is not finished. Your changes broke this:\n%s\n\n"
+                        "Read these places and repair them with the tools. Then answer again, and say only what is true now." % "\n".join(found)})
+        return False
 
     def _tests_settled(self, history, cancel):
         """Run the project's tests if files changed. False: they failed and the model should go on."""
@@ -550,6 +600,7 @@ class Agent:
         workspace.apply(change)
         hook = self.after_edit(change.path, cancel) if self.after_edit and name != "remember" else None
         self._untested = self._untested or name != "remember"
+        self._unchecked = self._unchecked or name != "remember"
         self._report("%s  %s" % (kind, change.path), True, diff)
         said = ""
         if hook is not None:

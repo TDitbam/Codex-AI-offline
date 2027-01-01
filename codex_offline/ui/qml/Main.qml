@@ -129,6 +129,8 @@ ApplicationWindow {
                     ToolTip.text: "เปิดโปรแกรมใหม่ด้วยสิทธิ์ผู้ดูแลระบบ และขอสิทธิ์ทุกครั้งที่เปิด\nคำสั่งที่คุณอนุญาตให้ AI รันจะได้สิทธิ์ admin ด้วย"
                 }
                 ImagePanel {}
+                WebPanel {}
+                LibraryPanel {}
                 LoopPanel { visible: !root.s.talk }
                 ProjectPanel {
                     visible: !root.s.talk
@@ -184,7 +186,7 @@ ApplicationWindow {
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
                         color: Theme.muted
-                        text: root.s.talk ? "ถามหรือคุยได้ทุกเรื่อง AI ทำงานในเครื่องนี้ ไม่ใช้เน็ต จึงไม่รู้ข่าวล่าสุด และมองไม่เห็นไฟล์ของคุณ" + (root.s.draw === "ready" ? " อยากได้รูปก็พิมพ์บอกได้เลย" : "") :
+                        text: root.s.talk ? "ถามหรือคุยได้ทุกเรื่อง AI ทำงานในเครื่องนี้ " + (root.s.web ? "และค้นเว็บได้" : "ไม่ใช้เน็ต จึงไม่รู้ข่าวล่าสุด") + " มองไม่เห็นไฟล์ของคุณ" + (root.s.draw === "ready" ? " อยากได้รูปก็พิมพ์บอกได้เลย" : "") :
                               "AI ทำงานในเครื่องนี้ผ่าน Ollama อ่านและแก้ไฟล์ได้เฉพาะในโฟลเดอร์ที่เลือก และถามก่อนแก้ไฟล์หรือรันคำสั่ง"
                     }
                     AppButton {
