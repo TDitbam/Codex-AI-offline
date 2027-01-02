@@ -172,6 +172,12 @@ Popup {
                 Note { text: "เปิดโปรแกรมใหม่ทันที และขอสิทธิ์ทุกครั้งที่เปิด คำสั่งที่ AI รันและโค้ดที่ AI เขียนจะได้สิทธิ์ admin ด้วย" }
                 Line {}
 
+                // ----- no rules -----
+                AppSwitch { objectName: "freeSwitch"; label: "ไม่จำกัด AI ในโหมดเขียนโค้ด"; checked: panel.s.free; enabled: !panel.s.busy; onToggled: Backend.setSetting("free", checked) }
+                Note { color: panel.s.free ? Theme.warning : Theme.muted
+                       text: "เปิดแล้ว AI ใช้ได้ทุกคำสั่งโดยไม่ถาม: ลบไฟล์ทั้งเครื่อง แก้และ push Git ลงโปรแกรม ต่อเน็ต ปิดเครื่อง ปุ่มย้อนช่วยได้เฉพาะไฟล์ในโปรเจกต์ โมเดลเล็กพลาดได้ จึงควรสำรองไฟล์สำคัญไว้ก่อน" + (panel.s.is_admin ? " ตอนนี้มีสิทธิ์ admin ด้วย จึงแก้ไฟล์ของ Windows ได้" : "") }
+                Line {}
+
                 // ----- data -----
                 RowLayout {
                     Layout.fillWidth: true

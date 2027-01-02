@@ -1,6 +1,6 @@
 """Everything QML talks to: the three modes, project files, editor, settings.
 
-chat    an ordinary chat with a model of Ollama; it sees no files
+chat    an ordinary chat with a model of Ollama, which can make pictures; it sees no files
 code    opencode does one job in the project while the user watches
 night   opencode does a whole list of steps alone, see core/night.py
 
@@ -19,11 +19,11 @@ from collections import deque
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import Property, QObject, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QObject, QStandardPaths, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QImage
 
 from .. import __version__
-from ..core import hotkeys, opencode, update, worklog
+from ..core import hotkeys, images, opencode, update, worklog
 from ..core.chat import Chat
 from ..core.check import new_problems
 from ..core.copies import Copy
@@ -41,6 +41,7 @@ from .text import Highlighter, segments
 
 log = logging.getLogger("codex")
 MODES = {"chat": "model", "code": "model_code", "night": "model_night"}      # mode: where its model is saved
+WEB = {"chat": "web", "code": "web_code", "night": "web_code"}      # where the switch of the web search is saved
 CONTEXT_SIZES = (8192, 16384, 32768, 65536, 131072)
 LEAST_CONTEXT = 16384       # for opencode: its own instructions are long
 PREFERRED = {"chat": ("qwen3.5:4b",), "code": ("qwen3.5:4b",), "night": ("gemma4:12b",)}
@@ -74,7 +75,7 @@ class Backend(QObject):
         self._wake.connect(self._schedule, Qt.ConnectionType.QueuedConnection)
         # ``_project`` stays while the user looks at the chat, so its changes can still be taken back.
         self.workspace, self._project, self.session, self._loaded, self._models = None, None, None, None, []
-        self._plan, self._night, self._web, self._download = None, None, None, None
+        self._plan, self._night, self._web, self._download, self._images_download = None, None, None, None, None
         self._expanded, self._update_page = set(), update.PAGE
         settings = self.store.settings
         self.voice = Voice(lambda system: system not in settings["tts_off"], lambda system: system in settings["tts_mic"])
@@ -83,12 +84,13 @@ class Backend(QObject):
             "version": __version__, "mode": settings["mode"] if settings["mode"] in MODES else "chat",
             "busy": False, "status": "", "stats": "", "online": False, "models": [], "model": "",
             "num_ctx": settings["num_ctx"], "contexts": list(CONTEXT_SIZES), "think": settings["think"], "can_think": False, "can_see": False, "images": [],
-            "run_as_admin": settings["run_as_admin"], "is_admin": is_admin(),
+            "free": settings["free"], "run_as_admin": settings["run_as_admin"], "is_admin": is_admin(),
             "tts_on": self._tts_on(), "tts_mic": settings["tts_mic"], "tts_note": "",
             "workspace": "", "project_name": Path(settings["workspace"]).name, "session": "", "can_undo": False, "undo_count": 0,
             "file": "", "file_error": "", "dirty": False, "rules": "", "log_on": False, "log_file": "",
-            "web": settings["web"], "web_key": bool(settings["web_key"]),
+            "web": False, "web_key": bool(settings["web_key"]),
             "opencode": "missing", "opencode_percent": 0, "opencode_note": "",      # missing | loading | ready
+            "draw": "missing", "draw_percent": 0, "draw_note": "", "draw_size": "", "can_draw": False,     # as opencode
             "night": "off", "night_note": "", "goal": "", "steps": [], "test_command": "", "start_command": "", "test_guess": "", "start_guess": "",     # off | planning | on | ending
             "to_tray": settings["to_tray"], "notify": settings["notify"], "tray": False, "keys": {}, "keys_refused": [],
             "url": settings["url"], "url_note": "", "data_folder": str(self.store.folder),
@@ -98,6 +100,7 @@ class Backend(QObject):
         self._listener = hotkeys.HotkeyListener(lambda name: self._post("key", name))
         self._register_keys()
         self.refreshOpencode()
+        self.refreshDraw()
         if settings["workspace"]:
             self._open_project(settings["workspace"])
         self._show_mode()
@@ -184,7 +187,7 @@ class Backend(QObject):
         if not name and sizes:
             name = next(iter(sizes)) if mode == "chat" else max(sizes, key=sizes.get)
         self._update(models=list(sizes), model=name)
-        self._update(can_think=self._ability("thinking"), can_see=self._ability("vision"))
+        self._update(can_think=self._ability("thinking"), can_see=self._ability("vision"), can_draw=self._ability("tools"))
 
     def _ability(self, name):
         return any(model["name"] == self._state["model"] and model[name] for model in self._models)
@@ -213,11 +216,13 @@ class Backend(QObject):
             return
         if key == "num_ctx":
             value = int(value)
-        elif key in ("think", "web", "update_auto", "to_tray", "notify"):
+        elif key == "free" and self._state["busy"]:
+            return
+        elif key in ("think", "web", "free", "update_auto", "to_tray", "notify"):
             value = bool(value)
         else:
             return
-        self.store.set(key, value)
+        self.store.set(WEB[self._state["mode"]] if key == "web" else key, value)
         self._update(**{key: value})
 
     @Slot(str)
@@ -458,6 +463,67 @@ class Backend(QObject):
         if self._download is not None:
             self._download.set()
 
+    # ----- making pictures -----
+
+    @staticmethod
+    def picture_folder():
+        return Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)) / "Codex AI Offline"
+
+    @Slot()
+    def refreshDraw(self):
+        if self._images_download is None:
+            size = images.need()
+            self._update(draw="missing" if size else "ready", draw_size="%.1f GB" % (size / 1e9) if size > 1e9 else "%.0f MB" % (size / 1e6))
+
+    @Slot()
+    def downloadImages(self):
+        if self._images_download is not None or self._state["draw"] != "missing":
+            return
+        cancel = self._images_download = CancelToken()
+        self._update(draw="loading", draw_percent=0, draw_note="")
+
+        def done(_result, error):
+            self._images_download = None
+            self._update(draw_note="" if error is None or isinstance(error, Cancelled) else str(error))
+            self.refreshDraw()
+        self._background(lambda: images.download(lambda percent: self._post("draw_percent", percent), cancel), done)
+
+    def _on_draw_percent(self, percent):
+        self._update(draw_percent=percent)
+
+    @Slot()
+    def stopImages(self):
+        if self._images_download is not None:
+            self._images_download.set()
+
+    def _draw(self, client, model, prompt, shape, cancel):
+        """Worker thread: make one picture."""
+        self._post("doing", "กำลังเตรียมสร้างภาพ...")
+        try:
+            client.unload(model)    # both do not fit into the memory of most graphics cards
+        except OllamaError as error:
+            log.info("Could not unload the model: %s", error)
+        target = images.new_name(self.picture_folder())
+        images.draw(prompt, shape, target, cancel, lambda step: self._post("doing", "กำลังสร้างภาพ %d/%d" % (step, images.STEPS)))
+        self._post("doing", "กำลังคิด...")
+        return target
+
+    def _on_picture(self, row):
+        self._add_row("picture", **row)
+
+    @Slot(str)
+    def openPicture(self, path):
+        """Show one of our pictures, or the folder for ""."""
+        target = Path(path) if path else self.picture_folder()
+        if path and not (target.suffix == ".png" and target.is_file() and any(row["role"] == "picture" and row["detail"] == path for row in self._messages.rows)):
+            return
+        try:
+            if not path:
+                target.mkdir(parents=True, exist_ok=True)
+            os.startfile(target)
+        except OSError as error:
+            self._update(status="เปิดภาพไม่ได้: %s" % error)
+
     def _on_opencode_changed(self, paths):
         self._show_undo()
         self.refreshFiles()
@@ -491,7 +557,7 @@ class Backend(QObject):
                 return
         self.closeFile()
         self.editorLoaded.emit("")
-        self._update(workspace=str(self.workspace.root) if self.workspace else "", images=[], status="" if self._state["online"] else self._state["status"])
+        self._update(workspace=str(self.workspace.root) if self.workspace else "", images=[], web=self.store.settings[WEB[mode]], status="" if self._state["online"] else self._state["status"])
         self._show_model()
         self._show_undo()
         self.refreshFiles()
@@ -843,6 +909,9 @@ class Backend(QObject):
             self._talk(question, attached)
         else:
             self.workspace.begin_task()
+            if state["web"]:
+                said = "\n".join(row["text"] for row in self._messages.rows if row["role"] == "user")
+                self._web = self._new_web(said)
             self._begin(lambda cancel: self._job(question, state, cancel))
         self._save()
         return True
@@ -851,12 +920,17 @@ class Backend(QObject):
         state, history = self._state, self.session["history"]
         history.append({"role": "user", "content": question or "(ดูรูปที่แนบ)", **({"image_files": attached} if attached else {})})
         if state["web"] and self._ability("tools"):
-            # Addresses the user gave or that were found earlier in this chat may be opened.
-            said = "\n".join(message["content"] for message in history if message["role"] == "user")
-            self._web = Web(unlock_key(self.store.settings["web_key"]), state["num_ctx"] // 3, said, self.session.get("urls") or ())
-        chat = Chat(OllamaClient(self.store.settings["url"]), self._post, self._web, self.session.get("summary") or "", state["can_see"])
+            self._web = self._new_web("\n".join(message["content"] for message in history if message["role"] == "user"))
+        client = OllamaClient(self.store.settings["url"])
+        self.refreshDraw()
+        draw = (lambda prompt, shape, cancel: self._draw(client, state["model"], prompt, shape, cancel)) if self._state["draw"] == "ready" and self._ability("tools") else None
+        chat = Chat(client, self._post, self._web, self.session.get("summary") or "", state["can_see"], draw)
         think = state["think"] if self._ability("thinking") else None
         self._begin(lambda cancel: chat.run(history, state["model"], state["num_ctx"], cancel, think))
+
+    def _new_web(self, said):
+        """Addresses the user gave or that were found earlier in this chat may be opened."""
+        return Web(unlock_key(self.store.settings["web_key"]), min(self._state["num_ctx"] // 3, 8000), said, self.session.get("urls") or () if self.session else ())
 
     def _job(self, question, state, cancel):
         """Worker thread: opencode does one job in the project."""
@@ -870,7 +944,7 @@ class Backend(QObject):
             log.info("Could not unload the model: %s", error)
         try:
             session["opencode"], _answer, problem = opencode.run(asked, workspace.root, state["model"], max(state["num_ctx"], LEAST_CONTEXT), state["think"] and self._ability("thinking"),
-                                                                 self.store.folder / "opencode", self._post, cancel, str(session.get("opencode") or ""))
+                                                                 self.store.folder / "opencode", self._post, cancel, str(session.get("opencode") or ""), web=self._web, free=state["free"])
         finally:
             paths, lost = workspace.adopt(before)       # also after Stop: what was done until then can be taken back
             self._post("opencode_changed", paths)
@@ -890,11 +964,12 @@ class Backend(QObject):
     def _on_steps(self, _value=None):
         self._show_steps()
 
-    def _worker_for_the_night(self):
+    def _worker_for_the_night(self, goal=""):
         state = self._state
         return Night(OllamaClient(self.store.settings["url"]), self.workspace, self._post, state["model"], max(state["num_ctx"], LEAST_CONTEXT),
                      state["think"] if self._ability("thinking") else None, self._plan, Copy(self.store.folder, self.workspace.root), self.store.folder / "opencode",
-                     state["test_command"], state["start_command"])
+                     state["test_command"], state["start_command"],
+                     self._new_web("\n".join([goal, self._plan.goal] + [step["text"] for step in self._plan.shown()])) if state["web"] else None, state["free"])
 
     @Slot(str, str)
     def setCommands(self, test, start):
@@ -921,7 +996,7 @@ class Backend(QObject):
             return False
         if not self._may_start():
             return False
-        worker = self._worker_for_the_night()
+        worker = self._worker_for_the_night(goal)
         self._show_session(new_session(str(self.workspace.root), "night"))
         self._add_row("user", text="แตกงาน: " + goal)
         self._begin(lambda cancel: worker.plan_it(goal, cancel), night="planning")
@@ -1050,6 +1125,7 @@ class Backend(QObject):
         """Stop the worker and keep the conversation."""
         self._listener.stop()
         self.stopDownload()
+        self.stopImages()
         if self._state["busy"]:
             self.stop()
             self._worker.join(10)

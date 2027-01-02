@@ -13,3 +13,4 @@ SettingsPanel 1.0 SettingsPanel.qml
 HotkeyField 1.0 HotkeyField.qml
 NightPanel 1.0 NightPanel.qml
 OpencodeCard 1.0 OpencodeCard.qml
+ImagePanel 1.0 ImagePanel.qml

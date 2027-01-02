@@ -55,7 +55,9 @@ STEP: what the program can do afterwards, and in which file | CHECK: what to do 
 - Only steps that the owner's wish needs. Nothing extra, nothing about style, comments, documents or better error messages unless the owner asked for it.
 - The most important thing first. After every step the program must start and be useful.
 - One step is small enough for one go: one feature, not a whole program with everything in it.
-- Use only what is installed: there is no internet."""
+- {installed}"""
+INSTALLED = "Use only what is installed: nothing can be downloaded or installed."
+FREE = "You may install packages when the goal really needs them."
 LIST_NOW = "Write the final list now: only lines of the form STEP: ... | CHECK: ..."
 DO = """You work on this project alone while the owner is away. Nobody can answer questions, so decide yourself.
 The owner wants in the end:
@@ -75,7 +77,7 @@ It is good when: {check}
 - Read the code it is about first. Then change the files; do not only describe the change. Keep everything that works already.
 - Add tests for this step to the test files and run them. Never delete, skip or weaken existing tests to make them pass.
 - Never start something that waits for input or runs forever. To test such code, move the logic into a function.
-- There is no internet: use only what is installed. Do not use Git.
+- {installed} Do not use Git: the app keeps the good steps itself.
 - Do not make extra files to try something, and no summaries: use a short command instead.{rules}
 - At the end answer in Thai language (ภาษาไทย) with one to three short sentences: what works now. Say honestly what does not."""
 IDLE = """You have not changed any file. Is this step already completely in the code? Then answer only: ALREADY: and where it is.
@@ -272,10 +274,13 @@ def scratch(workspace, there, wanted=""):
 class Night:
     """``plan_it`` and ``run`` work on one thread; ``finish`` may be called from any other."""
 
-    def __init__(self, client, workspace, emit, model, num_ctx, think, plan, copy, home, test_command="", start_command=""):
-        """``think`` is None for a model that cannot think."""
+    def __init__(self, client, workspace, emit, model, num_ctx, think, plan, copy, home, test_command="", start_command="", web=None, free=False):
+        """``think`` is None for a model that cannot think. ``web``: a web.Web when opencode may search the internet.
+        ``free``: opencode works without rules.
+        """
         self.client, self.workspace, self.emit, self.model, self.num_ctx, self.think = client, workspace, emit, model, min(num_ctx, opencode.MAX_CONTEXT), think
         self.plan, self.copy, self.home = plan, copy, home
+        self.web, self.free = web, free
         self._test_given, self._start_given = test_command.strip(), start_command.strip()
         self.test_command, self.start_command = self._test_given, self._start_given
         self.branch, self._off, self._server = "", threading.Event(), None
@@ -309,7 +314,7 @@ class Night:
         server, before = self._ollama(cancel), self.workspace.snapshot(cancel)
         try:
             session, answer, problem = opencode.run(text, self.workspace.root, self.model, self.num_ctx, bool(self.think), self.home, self.emit, cancel,
-                                                    session, LONGEST_GO, server)
+                                                    session, LONGEST_GO, server, web=self.web, free=self.free)
         finally:
             if self._there is not None:
                 self._sweep()
@@ -323,7 +328,7 @@ class Night:
         return session, answer
 
     def _sweep(self):
-        """opencode itself may not delete. Everything here was made by the running step and comes back with it."""
+        """Small models forget to clean up. Everything here was made by the running step and comes back with it."""
         for name in scratch(self.workspace, self._there, self._wanted):
             try:
                 (self.workspace.root / name).unlink()
@@ -413,7 +418,7 @@ class Night:
             green, _tested, runs, _shown = self._look(cancel)
             code = [name for name in self.workspace.file_names() if name.rsplit(".", 1)[-1] in ("py", "js", "ts", "html", "cs", "java", "go", "rs", "cpp", "c", "ps1")]
             facts = ("- Files: %s\n" % ", ".join(code[:40]) if code else "- The folder has no code yet.\n") + self._facts(green, runs)
-            question = PLAN.format(goal=goal, facts=facts)
+            question = PLAN.format(goal=goal, facts=facts, installed=FREE if self.free else INSTALLED)
             self.emit("doing", "AI กำลังอ่านโปรเจกต์และแตกงาน...")
             self.workspace.begin_task()
             self.plan.working(True)
@@ -472,7 +477,7 @@ class Night:
         if first:       # the state before the step must not count as an excuse
             self._green, self._runs = None if self._green is None else True, None if self._runs is None else RUNS
         facts = "What the app knows now:\n" + self._trouble if first and self._trouble else ""
-        session, said = self._opencode(DO.format(goal=self.plan.goal or step["text"], steps=self._list(step["id"]), step=step["text"], check=step["check"] or "the step is done", facts=facts,
+        session, said = self._opencode(DO.format(goal=self.plan.goal or step["text"], steps=self._list(step["id"]), step=step["text"], check=step["check"] or "the step is done", facts=facts, installed=FREE if self.free else INSTALLED,
                                                  rules="\n- Follow the owner's rules in %s." % rules if rules else ""), cancel)
         if not self.workspace.current_diff():
             session, said = self._opencode(IDLE, cancel, session)

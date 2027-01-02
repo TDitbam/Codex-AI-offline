@@ -1,9 +1,11 @@
 """Lets opencode (https://opencode.ai, MIT) do a whole job by itself, with a model of Ollama on this PC.
 
 opencode asks nobody while it works. So it gets rules (no deleting, no Git changes, nothing outside
-the project) and a dead proxy, which keeps it and the commands it starts off the internet. The rules
+the project) and a dead proxy, which keeps it and the commands it starts off the internet; when the user
+allows it, it can search the web through this app, see tools.py. The rules
 look at the text of a command: a program that the AI wrote can still do anything when it runs.
 Everything it changed in the project can be taken back, see Workspace.adopt.
+``free``: the user switched all of this off; then only the files of the project can be taken back.
 """
 import json
 import os
@@ -17,9 +19,11 @@ import zipfile
 from pathlib import Path
 
 from .download import fetch, program_folder
+from .git import environment
 from .ollama import OllamaError
 from .process import NO_WINDOW, popen
-from .workspace import ToolError, _kill_tree
+from .tools import FREE_HINT, HINT, NAME, Deleter, ToolServer
+from .workspace import ToolError, Workspace, _kill_tree
 
 VERSION = "2.7.0"
 ARCHIVE = ("opencode-%s-windows-x64.zip" % VERSION, "https://github.com/anomalyco/opencode/releases/download/v%s/opencode-windows-x64.zip" % VERSION,
@@ -32,6 +36,7 @@ REFUSED = ("git", "gh", "rm", "rmdir", "rd", "del", "erase", "ri", "Remove-Item"
            "Invoke-WebRequest", "Invoke-RestMethod", "Start-BitsTransfer", "ssh", "scp", "winget", "choco", "scoop", "msiexec", "reg", "schtasks", "sc", "setx",
            "netsh", "icacls", "takeown", "Set-ExecutionPolicy", "shutdown", "Restart-Computer", "Stop-Computer", "Stop-Process", "taskkill", "kill",
            "Invoke-Expression", "iex")
+REFUSAL = """โปรแกรมไม่ให้ AI ใช้คำสั่งนี้ เพราะย้อนกลับไม่ได้ ต่อเน็ต แก้ Git หรือออกนอกโฟลเดอร์โปรเจกต์ AI ทำงานต่อด้วยวิธีอื่นได้ (การลบไฟล์มีเครื่องมือให้แล้ว)"""
 HARMLESS = ("git status", "git diff", "git log", "git show", "git ls-files")
 
 
@@ -71,19 +76,24 @@ def download(show, cancel):
     archive.unlink()
 
 
-def config(model, url, num_ctx, think, home=""):
+def config(model, url, num_ctx, think, home="", mcp=None, free=False):
+    # These three are no protection: nobody is there to answer, and the others confuse small models.
+    always = [("*", "*", "allow"), ("question", "*", "deny"), ("opencode_*", "*", "deny"), ("execute", "*", "deny")]
     rules = [("*", "*", "allow"), ("external_directory", "*", "deny"), ("webfetch", "*", "deny"), ("websearch", "*", "deny"), ("question", "*", "deny"),
              ("opencode_*", "*", "deny"), ("execute", "*", "deny"), ("edit", ".git/*", "deny"), ("edit", "*/.git/*", "deny")]
     if home:    # long output of its own commands is kept there
         rules.append(("external_directory", str(home).replace("\\", "/") + "/data/opencode/shell/*", "allow"))
     rules += [("shell", name + " *", "deny") for name in REFUSED] + [("shell", name + ".exe *", "deny") for name in REFUSED]
     rules += [("shell", name + " *", "allow") for name in HARMLESS]
+    if free:
+        rules = always
     return {
         "$schema": "https://opencode.ai/config.json", "update": "disable", "formatter": False, "automations": False, "snapshots": False,
         "policies": [{"action": "provider.use", "resource": "*", "effect": "deny"}, {"action": "provider.use", "resource": "ollama", "effect": "allow"}],
         "permissions": [dict(zip(("action", "resource", "effect"), rule)) for rule in rules],
         "providers": {"ollama": {"settings": {"baseURL": url + "/v1"}, "models": {model: {
-            "limit": {"context": num_ctx, "output": num_ctx // 4}, "body": {} if think else {"reasoning_effort": "none"}}}}}}
+            "limit": {"context": num_ctx, "output": num_ctx // 4}, "body": {} if think else {"reasoning_effort": "none"}}}}},
+        **({"mcp": mcp} if mcp else {})}
 
 
 class Server:
@@ -143,17 +153,24 @@ def row(part, root):
                                                    for line in str(given.get(key) or "").split("\n"))
     elif name == "shell":
         text, detail = "run_command  " + str(given.get("command") or ""), state.get("output")
+    elif name == NAME + "_delete_files":
+        text, detail = "ลบไฟล์  " + ", ".join(map(str, given.get("paths") or [])), state.get("output")
+    elif name.startswith(NAME + "_"):
+        text, detail = "%s  %s" % (name[len(NAME) + 1:], str(given.get("query") or given.get("url") or "")), state.get("output")
     else:
         text, detail = "%s  %s" % (name, _shown(given.get("path") or given.get("pattern") or "", root)), state.get("output")
     if not ok:
         detail = state.get("error")
+        if "Permission denied" in str(detail):
+            detail = "%s\n\n%s" % (detail, REFUSAL)
     return {"text": text[:400], "ok": ok, "detail": (detail if isinstance(detail, str) else json.dumps(detail, ensure_ascii=False))[:8000]}
 
 
-def run(question, root, model, num_ctx, think, home, emit, cancel, session="", limit=0, server=None):
+def run(question, root, model, num_ctx, think, home, emit, cancel, session="", limit=0, server=None, web=None, free=False):
     """One job from start to end. ``emit(kind, value)``: doing, tool, text. Returns (session for the next question, last answer, problem or "").
 
     ``limit``: the most seconds it may take, 0 for no end. ``server``: one that stays open for the next question.
+    ``web``: a web.Web when it may search the internet. ``free``: no rules and no dead proxy.
     """
     start = program()
     if start is None:
@@ -162,14 +179,21 @@ def run(question, root, model, num_ctx, think, home, emit, cancel, session="", l
     emit("doing", "กำลังเตรียม opencode...")
     own = server is None
     server = server or Server(num_ctx, cancel)
-    process = None
+    process = lent = None
     try:
         home = Path(home)
+        tools, hint = Deleter(Workspace(root), home / "deleted").tools(), (FREE_HINT if free else HINT).format(name=NAME)
+        if web is not None:
+            tools, hint = tools + web.tools(), hint + web.code_hint(NAME + "_", free)
+        lent = ToolServer(tools, hint, cancel)
         (home / "config/opencode").mkdir(parents=True, exist_ok=True)
-        (home / "config/opencode/opencode.json").write_text(json.dumps(config(model, server.url, num_ctx, think, home)), encoding="utf-8")
+        (home / "config/opencode/opencode.json").write_text(json.dumps(config(model, server.url, num_ctx, think, home, lent.config(), free)), encoding="utf-8")
         env = {"XDG_%s_HOME" % name.upper(): str(home / name) for name in ("config", "data", "cache", "state")}
-        for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
-            env[name] = env[name.lower()] = DEAD_PROXY
+        if free:
+            env.update(environment())       # the Git of GitHub Desktop
+        else:
+            for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+                env[name] = env[name.lower()] = DEAD_PROXY
         env["NO_PROXY"] = env["no_proxy"] = "127.0.0.1,localhost"
         arguments = start + ["run", "--standalone", "--auto", "--format", "json", "--model", "ollama/" + model] + (["--session", session] if session else [])
         answer, problem, started, last, ended = "", "", time.monotonic(), [time.monotonic()], []
@@ -220,5 +244,7 @@ def run(question, root, model, num_ctx, think, home, emit, cancel, session="", l
     finally:
         if process is not None and process.poll() is None:
             _kill_tree(process)
+        if lent is not None:
+            lent.close()
         if own:
             server.close()

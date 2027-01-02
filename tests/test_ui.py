@@ -12,7 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QEvent, QObject, QUrl  # noqa: E402
 
-from codex_offline.core import night, opencode, web  # noqa: E402
+from codex_offline.core import images, night, opencode, web  # noqa: E402
 from codex_offline.core.store import Store  # noqa: E402
 from codex_offline.ui.app import create  # noqa: E402
 from codex_offline.ui.text import safe_markdown, segments  # noqa: E402
@@ -30,6 +30,8 @@ class Problems(logging.Handler):
 
 
 class Window(unittest.TestCase):
+    need = 0        # bytes of the picture maker that are missing
+
     # One window for all tests: QML singletons can be registered only once.
     @classmethod
     def setUpClass(cls):
@@ -46,7 +48,8 @@ class Window(unittest.TestCase):
         # Whatever this PC has: the tests never start the real opencode.
         cls.patches = [mock.patch.object(opencode, "program", return_value=["x"]), mock.patch.object(opencode, "run", lambda *all, **more: cls.opencode(*all, **more)),
                        mock.patch.object(night.Night, "_ollama", lambda _self, cancel: None), mock.patch.object(night.Night, "_say", lambda *_all: "ครบ\nYES"),
-                       mock.patch.object(night, "suggest_test", return_value=""), mock.patch.object(night, "suggest_start", return_value="")]
+                       mock.patch.object(night, "suggest_test", return_value=""), mock.patch.object(night, "suggest_start", return_value=""),
+                       mock.patch.object(images, "need", lambda: cls.need)]
         for patch in cls.patches:
             patch.start()
         cls.app, cls.engine, cls.backend = create(["test", "--graphics=software"], cls.store)
@@ -69,7 +72,8 @@ class Window(unittest.TestCase):
         cls.folder.cleanup()
 
     @classmethod
-    def opencode(cls, question, root, model, num_ctx, think, home, emit, cancel, session="", limit=0, server=None):
+    def opencode(cls, question, root, model, num_ctx, think, home, emit, cancel, session="", limit=0, server=None, web=None, free=False):
+        cls.lent, cls.free = web, free
         cls.asked.append((question, session, model, num_ctx))
         answer = cls.work(question, root, emit, cancel) or "เสร็จ"
         emit("text", answer)
@@ -153,8 +157,8 @@ class Window(unittest.TestCase):
             seen[name] = (state["models"], state["model"], bool(self.backend.files.rows), self.item("goalText").property("visible"), self.item("questionInput").property("visible"),
                           self.item("webButton").property("visible"))
         self.assertEqual(seen["chat"], (["coder:1b", "plain:1b"], "coder:1b", False, False, True, True))      # no cloud models
-        self.assertEqual(seen["code"], (["coder:1b"], "coder:1b", True, False, True, False))     # only one can use tools
-        self.assertEqual(seen["night"], (["coder:1b"], "coder:1b", True, True, False, False))
+        self.assertEqual(seen["code"], (["coder:1b"], "coder:1b", True, False, True, True))     # only one can use tools
+        self.assertEqual(seen["night"], (["coder:1b"], "coder:1b", True, True, False, True))
         self.mode("chat")
         self.backend.setSetting("model", "plain:1b")
         try:
@@ -373,7 +377,7 @@ class Window(unittest.TestCase):
                 mock.patch.object(web, "hackernews", return_value=[]), mock.patch.object(web, "fetch", return_value=page) as fetch:
             self.ask({"text": "no net"})
             self.idle()
-            self.assertNotIn("tools", self.fake.requests[-1])
+            self.assertEqual([tool["function"]["name"] for tool in self.fake.requests[-1]["tools"]], ["create_image"])
             self.backend.setSetting("web", True)
             try:
                 self.ask({"calls": [call("web_search", query="weather")]}, {"text": "[News](https://news.example/a)"})
@@ -395,6 +399,97 @@ class Window(unittest.TestCase):
             opened.assert_not_called()
             self.backend.openLink("https://example.com/")
             opened.assert_called_once()
+
+    def test_web_while_coding(self):
+        self.assertTrue(self.backend.state["web"])      # always there, until the user turns it off
+        self.ask(text="ดู https://docs.example/x")
+        self.idle()
+        self.assertIn("https://docs.example/x", self.lent.known)
+        self.item("webSwitch").setProperty("checked", False)
+        self.item("webSwitch").toggled.emit()
+        try:
+            self.ask()
+            self.idle()
+            self.assertIsNone(self.lent)
+            self.mode("night")
+            self.assertFalse(self.backend.state["web"])
+            self.assertIsNone(self.backend._worker_for_the_night().web)
+            self.mode("chat")
+            self.assertFalse(self.store.settings["web"])
+        finally:
+            self.mode("code")
+            self.backend.setSetting("web", True)
+        self.mode("chat")
+        self.assertFalse(self.backend.state["web"])      # the chat has its own switch
+        self.mode("night")
+        self.assertIn("https://goal.example", self.backend._worker_for_the_night("ตาม https://goal.example").web.known)
+
+    def test_without_rules(self):
+        switch = self.item("freeSwitch")
+        self.assertFalse(switch.property("checked"))        # only the user turns it on
+        self.ask()
+        self.idle()
+        self.assertFalse(self.free or self.item("freeButton").property("visible"))
+        switch.setProperty("checked", True)
+        switch.toggled.emit()
+        try:
+            self.assertTrue(Store(self.store.folder).settings["free"])
+            self.assertTrue(self.item("freeButton").property("visible"))
+            self.ask()
+            self.backend.setSetting("free", False)      # not while it works
+            self.idle()
+            self.assertTrue(self.free and self.backend.state["free"])
+            self.mode("night")
+            self.assertTrue(self.backend._worker_for_the_night().free)
+        finally:
+            self.backend.setSetting("free", False)
+
+    def test_making_pictures(self):
+        from PySide6.QtGui import QImage
+        self.mode("chat")
+        made = []
+
+        def draw(prompt, shape, target, cancel, show):
+            made.append((prompt, shape))
+            show(3)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            QImage(64, 48, QImage.Format.Format_RGB32).save(str(target))
+        with mock.patch.object(images, "draw", draw), mock.patch.object(self.backend, "picture_folder", return_value=self.project.parent / "รูป #1"):
+            self.ask({"calls": [call("create_image", prompt="an orange cat", shape="Wide")]}, {"text": "วาดแล้ว"}, text="วาดแมว")
+            self.idle()
+            self.assertEqual((made, self.roles()), ([("an orange cat", "wide")], ["user", "picture", "assistant"]))
+            unloaded = [request for request in self.fake.requests if request.get("keep_alive") == 0]
+            self.assertTrue(unloaded)       # the chat model makes room first
+            self.wait(lambda: (shown := self.inside(self.window.contentItem(), "picture")) is not None and shown.property("paintedWidth") > 0)
+            path, saved = self.backend.messages.rows[1]["detail"], self.backend.state["session"]
+            with mock.patch("codex_offline.ui.backend.os.startfile", create=True) as opened:
+                self.backend.openPicture("C:/Windows/notepad.exe")
+                self.backend.openPicture(str(self.project / "a.py"))
+                opened.assert_not_called()
+                self.backend.openPicture(path)
+                opened.assert_called_once()
+            self.backend.newChat()
+            self.backend.openSession(saved)
+            self.assertIn("picture", self.roles())
+            self.ask({"calls": [call("create_image", prompt="cat %d" % number) for number in range(5)]}, {"text": "พอ"})
+            self.idle()
+            self.assertEqual(len(made), 5)      # one, and four for the second question
+        try:
+            Window.need = 24_000_000
+            self.backend.refreshDraw()
+            self.assertEqual((self.backend.state["draw"], self.backend.state["draw_size"]), ("missing", "24 MB"))
+            self.ask({"text": "ยังวาดไม่ได้"})
+            self.idle()
+            self.assertNotIn("tools", self.fake.requests[-1])
+            with mock.patch.object(images, "download", side_effect=OSError("no net")):
+                self.item("imageGet").clicked.emit()
+                self.assertEqual(self.backend.state["draw"], "loading")
+                self.wait(lambda: self.backend.state["draw_note"])
+            self.assertEqual(self.backend.state["draw"], "missing")
+        finally:
+            Window.need = 0
+            self.backend.refreshDraw()
+            self.backend._update(draw_note="")
 
     def test_picture(self):
         from PySide6.QtGui import QImage
@@ -456,7 +551,7 @@ class Window(unittest.TestCase):
                 self.idle()
                 self.assertEqual(told.call_args.args[0], "AI ทำงานเสร็จแล้ว")
                 tray._switches["web_toggle"].trigger()
-                self.assertTrue(self.backend.state["web"])
+                self.assertFalse(self.backend.state["web"])
                 tray._switches["web_toggle"].trigger()
                 tray.restore()
                 self.assertTrue(self.window.isVisible())
@@ -495,14 +590,14 @@ class Window(unittest.TestCase):
             self.backend.setCapturing(True)
             listener.set.assert_called_with({})
             self.backend._on_key("web_toggle")
-            self.assertFalse(self.backend.state["web"])
+            self.assertTrue(self.backend.state["web"])
             self.backend.setCapturing(False)
             listener.set.return_value = {"web_toggle"}
             self.backend._register_keys()
             self.assertEqual(self.backend.state["keys_refused"], ["web_toggle"])
             listener.set.return_value = set()
             self.backend._on_key("web_toggle")
-            self.assertTrue(self.backend.state["web"])
+            self.assertFalse(self.backend.state["web"])
             self.backend._on_key("web_toggle")
             self.assertEqual(self.backend.setKey("web_toggle", ""), "")
             self.assertEqual(self.backend.state["keys"], {})

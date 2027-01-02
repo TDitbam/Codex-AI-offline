@@ -1,5 +1,6 @@
 """opencode and its Ollama are replaced by small programs."""
 import json
+import os
 import sys
 import tempfile
 import threading
@@ -16,7 +17,7 @@ from codex_offline.core.workspace import ToolError, Workspace
 FAKE = '''import json, os, sys, time
 def say(kind, **part):
     print(json.dumps({"type": kind, "sessionID": "ses_1", "part": part}), flush=True)
-json.dump({"argv": sys.argv[1:], "proxy": os.environ["HTTPS_PROXY"], "home": os.environ["XDG_CONFIG_HOME"]}, open(os.environ["XDG_STATE_HOME"] + ".json", "w"))
+json.dump({"argv": sys.argv[1:], "proxy": os.environ.get("HTTPS_PROXY"), "home": os.environ["XDG_CONFIG_HOME"]}, open(os.environ["XDG_STATE_HOME"] + ".json", "w"))
 question = sys.argv[-1]
 print("no json")
 open("a.py", "w").write("x = 2\\n")
@@ -71,6 +72,7 @@ class Running(Base):
         self.assertEqual([(r["text"], r["ok"]) for r in rows], [("แก้ไฟล์  a.py", True), ("run_command  rm b.txt", False)])
         self.assertIn("+ x = 2", rows[0]["detail"])
         self.assertIn("Permission denied", rows[1]["detail"])
+        self.assertIn("โปรแกรมไม่ให้", rows[1]["detail"])
         self.assertIn(("text", "เสร็จแล้ว\n\n"), self.events)
         seen = json.loads((self.home / "state.json").read_text())
         self.assertEqual((seen["proxy"], seen["argv"][-2:]), (opencode.DEAD_PROXY, ["--", "--do -it"]))
@@ -111,7 +113,32 @@ class Running(Base):
         self.assertIn("/h/data/opencode/shell/*", [rule["resource"] for rule in opencode.config("m", "u", 8192, False, Path("/h"))["permissions"] if rule["effect"] == "allow"])
         order = [rule["resource"] for rule in made["permissions"]]
         self.assertGreater(order.index("git diff *"), order.index("git *"))      # the last match wins
+        self.assertNotIn("mcp", made)
+        self.run_it()
+        lent = json.loads((self.home / "config/opencode/opencode.json").read_text(encoding="utf-8"))["mcp"]["servers"]["app"]
+        self.assertIs(lent["codemode"], False)
         self.assertEqual(made["providers"]["ollama"]["settings"]["baseURL"], "http://127.0.0.1:5/v1")
+
+
+    def test_without_rules(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("HTTPS_PROXY", None)
+            opencode.run("go", self.root, "m", 8192, False, self.home, lambda *_event: None, self.cancel, free=True)
+        self.assertIsNone(json.loads((self.home / "state.json").read_text())["proxy"])
+        made = json.loads((self.home / "config/opencode/opencode.json").read_text(encoding="utf-8"))
+        self.assertEqual({rule["action"] for rule in made["permissions"] if rule["effect"] == "deny"}, {"question", "opencode_*", "execute"})
+        self.assertIn("app", made["mcp"]["servers"])
+        (self.root / "b.txt").write_bytes(b"b")
+        self.run_it()       # and back again
+        made = json.loads((self.home / "config/opencode/opencode.json").read_text(encoding="utf-8"))
+        self.assertIn("del *", [rule["resource"] for rule in made["permissions"]])
+
+    def test_rows_of_our_tools(self):
+        def shown(tool, **given):
+            return opencode.row({"tool": tool, "state": {"status": "completed", "input": given, "output": "o"}}, self.root)["text"]
+        self.assertEqual(shown("app_delete_files", paths=["a", "b"]), "ลบไฟล์  a, b")
+        self.assertEqual(shown("app_web_search", query="qt 6"), "web_search  qt 6")
+        self.assertEqual(shown("app_open_page", url="https://a.b"), "open_page  https://a.b")
 
 
 class TakingBack(Base):

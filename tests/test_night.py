@@ -44,7 +44,7 @@ class Base(unittest.TestCase):
         self.reviews.append(messages[-1]["content"])
         return self.said.pop(0) if self.said else "ครบ\nYES"
 
-    def opencode(self, text, root, model, num_ctx, think, home, emit, cancel, session="", limit=0, server=None):
+    def opencode(self, text, root, model, num_ctx, think, home, emit, cancel, session="", limit=0, server=None, web=None, free=False):
         """Each entry of ``steps`` is a function; its text is the answer."""
         self.asked.append(text)
         answer = self.steps.pop(0)() if self.steps else "เสร็จ"

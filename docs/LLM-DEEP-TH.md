@@ -1,4 +1,4 @@
-# Codex AI Offline 0.10.0 | เอกสารเชิงลึกสำหรับ AI
+# Codex AI Offline 0.11.0 | เอกสารเชิงลึกสำหรับ AI
 
 เอกสารนี้ทำให้ AI เช่น Google Gemini และ NotebookLM เข้าใจโปรแกรมสามด้าน คือวิธีใช้ กลไกข้างใน และการไล่แก้ปัญหา ภาคผนวกท้ายไฟล์สร้างจากโค้ดด้วย `tools/make_llm_doc.py` ถ้าใส่ใน NotebookLM ให้ลบฉบับเก่าออกก่อน เพราะ 0.10.0 ลบระบบเดิมไปมาก
 
@@ -13,12 +13,12 @@
 
 | เข้าใจผิดว่า | ความจริง |
 |---|---|
-| มีสร้างรูป มือถือ คลังออฟไลน์ MCP hooks หรือคำสั่ง `/` | มีถึง 0.9.1 เท่านั้น |
+| มีมือถือ คลังออฟไลน์ MCP hooks หรือคำสั่ง `/` | มีถึง 0.9.1 เท่านั้น |
 | AI ถามก่อนแก้ไฟล์หรือรันคำสั่ง | ไม่ถามแล้ว ย้อนไฟล์ได้ทีหลัง |
 | "ย้อน" ย้อนผลของคำสั่งที่รันได้ | ย้อนได้เฉพาะไฟล์ในโปรเจกต์ |
 | แชทปกติอ่านไฟล์ในเครื่องได้ | ไม่ได้ ผู้ใช้ต้องสลับไปโหมดเขียนโค้ด |
 | โหมด 24 ชม. หางานทำเองไปเรื่อยๆ | ไม่ ทำตามรายการที่เจ้าของกดเริ่ม ครบแล้วหยุด |
-| ต้องมี API key หรือเน็ต | ไม่ต้อง เน็ตใช้ตอนค้นเว็บ ตรวจอัปเดต และดาวน์โหลด opencode ครั้งแรก |
+| ต้องมี API key หรือเน็ต | ไม่ต้อง เน็ตใช้ตอนค้นเว็บ ตรวจอัปเดต และดาวน์โหลด opencode กับตัวสร้างภาพครั้งแรก |
 | ตัวติดตั้งมี Ollama โมเดล หรือ opencode มาด้วย | ไม่มี |
 | กดปิดหน้าต่างแล้วโปรแกรมปิด | ไม่ โปรแกรมทำงานต่อข้างนาฬิกา ออกจริงที่เมนูคลิกขวาของไอคอน |
 
@@ -41,10 +41,12 @@
 - คุยได้ทุกเรื่อง แนบรูปได้ 3 รูปถ้าโมเดลดูรูปได้ แชทยาวถูกย่อเองเมื่อใกล้เต็ม Context
 - ค่าเริ่มต้นใช้ `qwen3.5:4b`
 
+- สร้างภาพ (`core/images.py`): stable-diffusion.cpp กับ Z-Image-Turbo AI เรียกเครื่องมือ `create_image` เอง ไม่เกิน 4 ภาพต่อคำถาม ขนาด 768x768, 1024x576 หรือ 576x1024 เก็บใน `Pictures\Codex AI Offline` พักโมเดลแชทก่อนวาด ใช้ราว 1 นาทีบน RTX 4060 Laptop แก้ภาพเดิมไม่ได้ ต้องเป็นโมเดลที่ใช้เครื่องมือได้
+
 ### 3.2 ค้นเว็บ
 
 
-- ปุ่ม **ค้นเว็บ ▾** ปิดไว้ตั้งแต่แรก ใช้ได้เฉพาะแชทปกติ และต้องเป็นโมเดลที่ใช้เครื่องมือได้
+- ปุ่ม **ค้นเว็บ ▾** มีสวิตช์สองตัว: แชทปกติ (`web` ปิดไว้ตั้งแต่แรก) และสองโหมดเขียนโค้ด (`web_code` เปิดไว้ตั้งแต่แรก) ต้องเป็นโมเดลที่ใช้เครื่องมือได้
 - `web_search` ถามพร้อมกัน: Mwmbl (ค้นเว็บโอเพนซอร์ส), Wikipedia ไทยหรืออังกฤษ, Hacker News ถ้าขอข่าวจะอ่านฟีดทางการของ BBC ไทย, Thai PBS, มติชน, ข่าวสด, The Standard, ประชาไท, Blognone, BBC, The Guardian, NPR, Al Jazeera, Ars Technica แล้วจัดอันดับเอง
 - ไม่ต้องสมัคร ถ้าใส่ API key ฟรีของ Ollama จะค้นทั้งเว็บผ่าน ollama.com เพิ่ม คีย์เข้ารหัสด้วย Windows (DPAPI)
 - ไม่ใช้ Google เพราะ API ค้นทั้งเว็บของ Google ปิดรับคนใหม่และประกาศเลิกวันที่ 1 มกราคม 2027
@@ -56,7 +58,9 @@
 
 - หนึ่งข้อความคือหนึ่งงานของ opencode รุ่น 2.7.0 (เก็บที่ `%USERPROFILE%\Codex-AI-models` ตรวจ SHA-256) แชทเดียวกันจำงานก่อนหน้าได้
 - โปรแกรมเปิด Ollama แยกให้ opencode ด้วย Context 16K ถึง 32K เพราะค่าเริ่มต้นของ Ollama ใหญ่จนล้นการ์ดจอ
-- ห้าม opencode: ลบไฟล์ เปลี่ยน Git ออกนอกโปรเจกต์ และต่อเน็ต (พร็อกซีตาย) กฎดูจากข้อความคำสั่ง จึงกันโปรแกรมที่ AI เขียนเองไม่ได้ทั้งหมด
+- `core/tools.py` เปิดเซิร์ฟเวอร์ MCP ในเครื่องให้ opencode ระหว่างทำงาน มี `delete_files` เสมอ และ `web_search` กับ `open_page` เมื่อเปิดค้นเว็บ ไฟล์ที่ลบย้ายไป `%APPDATA%\Codex-AI-offline\opencode\deleted` เก็บ 30 วัน
+- สวิตช์ **ไม่จำกัด AI** (`free` ปิดไว้ตั้งแต่แรก อยู่ในหน้าตั้งค่า) ตัดข้อห้ามข้อถัดไปและพร็อกซีตายออกทั้งหมด การตรวจงาน การย้อนไฟล์ในโปรเจกต์ และการรันเทสต์ยังทำงาน
+- ห้าม opencode: ใช้คำสั่งลบ เปลี่ยน Git ออกนอกโปรเจกต์ และต่อเน็ต (พร็อกซีตาย) กฎดูจากข้อความคำสั่ง จึงกันโปรแกรมที่ AI เขียนเองไม่ได้ทั้งหมด
 - โปรแกรมเทียบไฟล์ก่อนและหลัง จึงมีปุ่ม **ย้อนงานล่าสุด** แม้กดหยุดกลางงาน ไฟล์ที่ผู้ใช้แก้ต่อแล้วจะไม่ถูกทับ
 - จบงานแล้วตรวจไวยากรณ์และชื่อที่หายใน Python และ JSON
 
@@ -153,6 +157,8 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `log_off` | `[]` |
 | `workspace` | `""` |
 | `web` | `false` |
+| `web_code` | `true` |
+| `free` | `false` |
 | `web_key` | `""` |
 | `update_auto` | `false` |
 | `update_last` | `""` |
@@ -177,13 +183,14 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | ไฟล์ | คำอธิบายในโค้ด | คลาสและฟังก์ชัน |
 |---|---|---|
 | `codex_offline/__init__.py` | Codex AI Offline: a coding assistant that runs on local Ollama models. |  |
-| `codex_offline/core/chat.py` | The ordinary chat: question -> model -> answer, with web search when the user turned it on. | tool_of, size_of, fit, with_images, arguments_of, Chat |
+| `codex_offline/core/chat.py` | The ordinary chat: question -> model -> answer, with web search when the user turned it on, and pictures. | tool_of, size_of, fit, with_images, arguments_of, Chat |
 | `codex_offline/core/check.py` | Finds what a change broke, without running any code: syntax, unknown names, and names other files still use. | Module, new_problems |
 | `codex_offline/core/copies.py` | The last good state of a project, kept outside of it, so that half finished work can be taken back. | Copy |
 | `codex_offline/core/download.py` | Downloads one large file, only when the user pressed a button. Fixed address, checked with SHA-256. | program_folder, fetch |
 | `codex_offline/core/elevation.py` | Running the app with administrator rights. Windows asks the user (UAC), not us. | is_admin, command, start_as_admin |
 | `codex_offline/core/git.py` | Git for the project: a branch of its own for what the AI does alone. | find_git, environment, start_branch, current_branch, commit |
 | `codex_offline/core/hotkeys.py` | Keyboard keys that work in every program (RegisterHotKey). From Streamer Suite. | tidy, problem, codes, key_name, HotkeyListener |
+| `codex_offline/core/images.py` | Making pictures on this PC with stable-diffusion.cpp and the Z-Image-Turbo model. | engine_folder, engine, missing, ready, need, download, draw, new_name |
 | `codex_offline/core/night.py` | The mode for 24 hours: the owner says what they want, agrees to a list of steps, and opencode does one after the other. | Broken, Stumbled, Plan, steps_in, verdict, try_start, weakened, scratch, Night, keep_awake |
 | `codex_offline/core/ollama.py` | Small Ollama client (standard library only), based on Streamer Suite's core/local_ai.py. | OllamaError, OllamaUnavailable, Cancelled, CancelToken, parse_url, is_cloud, OllamaClient |
 | `codex_offline/core/opencode.py` | Lets opencode (https://opencode.ai, MIT) do a whole job by itself, with a model of Ollama on this PC. | Unready, folder, program, download, config, Server, row, run |
@@ -191,6 +198,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `codex_offline/core/project.py` | What a project tells the AI: its rules file, and a guess of how it is tested and started. | rules_file, create_rules, suggest_test, suggest_start |
 | `codex_offline/core/single.py` | One running copy for each data folder: a second start only brings the first window back. | Single |
 | `codex_offline/core/store.py` | Settings and saved chats: JSON files in %APPDATA%\Codex-AI-offline. | data_dir, Store, new_session |
+| `codex_offline/core/tools.py` | What the app lends opencode while it works: a small MCP server on this PC only. | Deleter, ToolServer |
 | `codex_offline/core/update.py` | Asks GitHub whether a newer version was released. It never downloads or installs anything. | number, newest, is_newer |
 | `codex_offline/core/voice.py` | System TTS: short spoken notices, so the user need not watch the window. | find_cable, play, Voice |
 | `codex_offline/core/web.py` | Our own web search: asks several open sources at once and ranks the answers, without an account. | public_address, fetch, decode, readable, mwmbl, wikipedia, hackernews, topic, news, ollama, words_of, pieces_of, likeness, part_of, rank, Web, lock_key, unlock_key |

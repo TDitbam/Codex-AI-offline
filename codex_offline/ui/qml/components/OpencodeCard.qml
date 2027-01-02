@@ -20,7 +20,7 @@ Rectangle {
         spacing: 8
         Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text; font.bold: true; text: "ต้องมี opencode ก่อน (ดาวน์โหลดครั้งเดียว 126 MB จาก GitHub)" }
         Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: Theme.smallSize
-               text: "เป็นตัวลงมือเขียนโค้ด ใช้โมเดลในเครื่องของคุณ และถูกตัดจากเน็ตตอนทำงาน" }
+               text: "เป็นตัวลงมือเขียนโค้ด ใช้โมเดลในเครื่องของคุณ ต่อเน็ตเองไม่ได้ ค้นเว็บได้เฉพาะผ่านโปรแกรมนี้เมื่อเปิดค้นเว็บ" }
         ProgressBar { Layout.fillWidth: true; visible: card.s.opencode === "loading"; from: 0; to: 100; value: card.s.opencode_percent }
         Text { visible: text.length > 0; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.warning; font.pixelSize: Theme.smallSize; text: card.s.opencode_note; textFormat: Text.PlainText }
         AppButton { objectName: "opencodeGet"; visible: card.s.opencode === "missing"; label: "ดาวน์โหลด opencode"; onClicked: Backend.downloadOpencode() }

@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-// One row of the chat: user | assistant | tool | notice
+// One row of the chat: user | assistant | tool | notice | picture
 Item {
     id: row
     required property string role
@@ -16,7 +16,7 @@ Item {
     Loader {
         id: loader
         width: row.width
-        sourceComponent: row.role === "user" ? userBubble : row.role === "assistant" ? answer : line
+        sourceComponent: row.role === "user" ? userBubble : row.role === "assistant" ? answer : row.role === "picture" ? picture : line
     }
 
     Component {
@@ -97,6 +97,28 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    Component {
+        id: picture
+        Column {
+            spacing: 6
+            Image {
+                id: image
+                objectName: "picture"
+                source: "file:///" + encodeURI(row.detail.replace(/\\/g, "/")).replace(/#/g, "%23").replace(/\?/g, "%3F")
+                asynchronous: true
+                fillMode: Image.PreserveAspectFit
+                sourceSize.width: 1024
+                width: Math.min(row.width, 480)
+                height: status === Image.Ready ? width * implicitHeight / Math.max(implicitWidth, 1) : 120
+                TapHandler { onTapped: Backend.openPicture(row.detail) }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                Accessible.name: row.text
+            }
+            Text { width: Math.min(row.width, 480); text: image.status === Image.Error ? "เปิดภาพไม่ได้ ไฟล์อาจถูกย้ายหรือลบ" : row.text
+                   textFormat: Text.PlainText; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; color: Theme.muted; font.pixelSize: Theme.smallSize }
         }
     }
 

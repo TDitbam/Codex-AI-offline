@@ -97,12 +97,14 @@ ApplicationWindow {
                     enabled: root.s.can_think && !root.s.busy
                     onToggled: Backend.setSetting("think", checked)
                 }
-                WebPanel { visible: root.talk }
+                ImagePanel { visible: root.talk }
+                WebPanel {}
                 ProjectPanel {
                     visible: !root.talk
                     onOpenRules: root.leaveFile(function() { Backend.openRules() })
                     onOpenLog: root.leaveFile(function() { Backend.openLog() })
                 }
+                AppButton { objectName: "freeButton"; kind: "danger"; label: "ไม่จำกัด AI: เปิด"; visible: !root.talk && root.s.free; onClicked: settings.open() }
                 AppButton { objectName: "undoButton"; kind: "ghost"; label: "ย้อนงานล่าสุด (" + root.s.undo_count + " ไฟล์)"; visible: !root.talk && root.s.can_undo; enabled: !root.s.busy; onClicked: Backend.undoTask() }
                 AppButton { kind: "cyan"; label: "เปิด Ollama"; visible: !root.s.online; onClicked: Backend.startOllama() }
             }
@@ -148,8 +150,8 @@ ApplicationWindow {
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
                         color: Theme.muted
-                        text: root.talk ? "ถามหรือคุยได้ทุกเรื่อง AI ทำงานในเครื่องนี้ " + (root.s.web ? "และค้นเว็บได้" : "ไม่ใช้เน็ต จึงไม่รู้ข่าวล่าสุด") + " มองไม่เห็นไฟล์ของคุณ" :
-                              root.s.mode === "code" ? "สั่งทีละงาน AI แก้ไฟล์และรันคำสั่งในโฟลเดอร์ที่เลือกเองโดยไม่ถาม ไม่ถูกใจกดย้อนได้" :
+                        text: root.talk ? "ถามหรือคุยได้ทุกเรื่อง" + (root.s.draw === "ready" && root.s.can_draw ? " และสั่งสร้างภาพได้" : "") + " AI ทำงานในเครื่องนี้ " + (root.s.web ? "และค้นเว็บได้" : "ไม่ใช้เน็ต จึงไม่รู้ข่าวล่าสุด") + " มองไม่เห็นไฟล์ของคุณ" :
+                              root.s.mode === "code" ? "สั่งทีละงาน AI แก้ไฟล์และรันคำสั่ง" + (root.s.free ? "ได้ทั้งเครื่อง" : "ในโฟลเดอร์ที่เลือก") + "เองโดยไม่ถาม ไม่ถูกใจกดย้อนได้" :
                               "บอกสิ่งที่อยากได้ในช่องข้างล่าง ให้ AI แตกงาน ดูรายการ แล้วกดเริ่มทำ ทิ้งไว้ข้ามคืนได้"
                     }
                     AppButton {

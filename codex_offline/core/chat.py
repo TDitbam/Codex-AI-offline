@@ -1,4 +1,4 @@
-"""The ordinary chat: question -> model -> answer, with web search when the user turned it on.
+"""The ordinary chat: question -> model -> answer, with web search when the user turned it on, and pictures.
 
 It sees no project and changes nothing. Work on code is done by opencode, see opencode.py and night.py.
 """
@@ -10,13 +10,18 @@ from .ollama import Cancelled, OllamaError
 from .workspace import ToolError
 
 MAX_ROUNDS = 12     # searches and pages for one question
+MAX_PICTURES = 4    # for one question
 IMAGE_TOKENS = 1200  # rough cost of one picture
 PROMPT = """You are a friendly assistant running locally on the user's PC. The user wants to talk about anything: questions, ideas, writing, translation, everyday problems, also programming.
 Reply in the language the user writes in (Thai by default), in simple words. Be short unless the user wants more. Put code in fenced blocks with the language name.
 {web}- Say when you are not sure; never invent facts, sources or links.
-- You cannot see or change the user's files and you cannot make pictures. For work on a project the user can switch to the mode "เขียนโค้ด" on the left.
+{draw}- You cannot see or change the user's files. For work on a project the user can switch to the mode "เขียนโค้ด" on the left.
 {summary}"""
 NO_WEB = """- You have no internet and do not know the news. Say so when it matters. The user can turn on "ค้นเว็บ" at the top.
+"""
+DRAW = """- When the user wants a picture, call create_image. Describe the picture yourself in English, in detail. After it is made, say one short sentence; the user already sees the picture. You cannot change an existing picture, only make a new one.
+"""
+CANNOT_DRAW = """- You cannot make pictures now. If the user wants one, tell them to press the button "สร้างภาพ" at the top.
 """
 SUMMARY = """
 Summary of the earlier part of this conversation:
@@ -31,6 +36,11 @@ def tool_of(name, description, required, **properties):
     return {"type": "function", "function": {"name": name, "description": description, "parameters": {
         "type": "object", "required": required,
         "properties": {key: {"type": kind, "description": text} for key, (kind, text) in properties.items()}}}}
+
+
+IMAGE_TOOL = tool_of("create_image", "Make a new picture and show it to the user. Not for sexual pictures or for fakes of real people.", ["prompt"],
+                     prompt=("string", "Detailed description in English: subject, surroundings, light, style. Put words that must appear in the picture in quotes"),
+                     shape=("string", "square, wide or tall"))
 
 
 def size_of(message):
@@ -94,14 +104,20 @@ def arguments_of(call):
 
 
 class Chat:
-    """Runs one question on a worker thread. ``emit(kind, value)``: text, thinking, tool, stats, notice, summary."""
+    """Runs one question on a worker thread. ``emit(kind, value)``: text, thinking, tool, picture, stats, notice, summary.
 
-    def __init__(self, client, emit, web=None, summary="", vision=False):
+    ``draw(prompt, shape, cancel)`` makes a picture and returns its path; None when that is not possible.
+    """
+
+    def __init__(self, client, emit, web=None, summary="", vision=False, draw=None):
         self.client, self.emit, self.web, self.summary, self.vision = client, emit, web, summary, vision
         self._tools = {entry[0]["function"]["name"]: entry for entry in (web.tools() if web else ())}
+        self.draw, self._pictures = draw, 0
+        if draw is not None:
+            self._tools["create_image"] = (IMAGE_TOOL, self._picture)
 
     def _system(self):
-        return {"role": "system", "content": PROMPT.format(web=self.web.rules() if self.web else NO_WEB,
+        return {"role": "system", "content": PROMPT.format(web=self.web.rules() if self.web else NO_WEB, draw=DRAW if self.draw else CANNOT_DRAW,
                                                            summary=SUMMARY.format(summary=self.summary) if self.summary else "")}
 
     def run(self, history, model, num_ctx, cancel, think=None):
@@ -170,8 +186,20 @@ class Chat:
         except (ToolError, OSError) as error:
             self.emit("tool", {"text": title, "ok": False, "detail": str(error)})
             return "Error: %s" % error
-        self.emit("tool", {"text": title, "ok": True, "detail": result})
+        if name != "create_image":      # the picture itself is there
+            self.emit("tool", {"text": title, "ok": True, "detail": result})
         return result
+
+    def _picture(self, arguments, cancel):
+        prompt = str(arguments.get("prompt") or "").strip()
+        if not prompt:
+            raise ToolError("prompt is empty")
+        if self._pictures >= MAX_PICTURES:
+            raise ToolError("No more pictures for this question. Finish with a short answer.")
+        self._pictures += 1
+        path = self.draw(prompt, str(arguments.get("shape") or "square").strip().lower(), cancel)
+        self.emit("picture", {"text": prompt, "detail": str(path)})
+        return "The picture was made and the user sees it."
 
     def _compact(self, history, count, model, num_ctx, cancel, think):
         """Replace the first ``count`` messages with a summary that stays in the system prompt."""

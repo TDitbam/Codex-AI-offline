@@ -4,6 +4,18 @@ Codex AI Offline - Third-Party Notices
 The app uses the programs below. They belong to their authors.
 
 
+stable-diffusion.cpp (makes pictures, optional)
+-----------------------------------------------
+Copyright (c) 2023 leejet
+License: MIT
+Website: https://github.com/leejet/stable-diffusion.cpp
+Not included. The app downloads release master-1352-400a530 (Windows x64, Vulkan)
+from GitHub when the user presses the button; its licenses are kept beside it.
+The model files come from Hugging Face at the same time: Z-Image-Turbo
+(Tongyi-MAI, GGUF by leejet), Qwen3-4B-Instruct-2507 (Qwen, GGUF by unsloth) and
+the VAE (Comfy-Org). All three are listed as Apache License 2.0.
+
+
 VB-CABLE Virtual Audio Driver (spoken notices into the microphone)
 ------------------------------------------------------------------
 Developed by VB-Audio Software (Vincent Burel)
