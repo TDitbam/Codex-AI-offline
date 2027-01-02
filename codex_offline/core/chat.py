@@ -126,6 +126,18 @@ def written_call(text, tools):
     return {"function": {"name": name, "arguments": arguments}}
 
 
+ASKS_SEARCH = re.compile(r"ค้น|หาข้อมูล|เสิร์ช|\b(?:search|google|look up)\b", re.I)
+SEARCH_NOW = """
+IMPORTANT: You were about to answer without having read anything on the internet, or with addresses that you made up. Call web_search now, read what comes back, and only then answer. Link only addresses that a search or a page gave you; with none, link nothing and say that you found nothing."""
+
+
+def without_links(text, urls):
+    """The words stay, the made-up addresses go."""
+    for url in urls:
+        text = re.sub(r"\[([^\]]*)\]\(\s*%s[^)]*\)" % re.escape(url), r"\1", text).replace(url, "")
+    return text
+
+
 class Chat:
     """Runs one question on a worker thread. ``emit(kind, value)``: text, thinking, tool, picture, stats, notice, summary,
     retract (the text of this answer was no answer).
@@ -158,7 +170,9 @@ class Chat:
                 self._compact(history, question, model, num_ctx, cancel, think)
             except OllamaError:
                 pass    # fit() still makes it fit
-        system, seen = self._system(), set()
+        asks = bool(self.web and question < len(history) and ASKS_SEARCH.search(str(history[max((i for i, m in enumerate(history) if m["role"] == "user"), default=0)].get("content") or "")))
+        warned = False
+        system, seen, read = self._system(), set(), False      # read: pages are there to think about
         for number in range(MAX_ROUNDS):
             partial = []
 
@@ -168,7 +182,7 @@ class Chat:
             try:
                 # The last round has no tools, so it has to be an answer.
                 answer, stats = self.client.chat(model, with_images(fit([system] + history, num_ctx - reserve - 300), self.vision),
-                                                 tools if tools and number < MAX_ROUNDS - 1 else None, options, think,
+                                                 tools if tools and number < MAX_ROUNDS - 1 else None, options, think if think is None or not read else True,
                                                  on_text, lambda piece: self.emit("thinking", piece), cancel)
             except (Cancelled, OllamaError):
                 if partial:  # keep what the user saw
@@ -179,6 +193,19 @@ class Chat:
                 if call:
                     answer = {**answer, "content": "", "tool_calls": [call]}
                     self.emit("retract")
+            if self.web and not answer.get("tool_calls"):
+                said = answer.get("content") or ""
+                invented = self.web.invented(said)
+                if (invented or asks and not read) and not warned and number < MAX_ROUNDS - 2:
+                    warned = True
+                    system = {**system, "content": system["content"] + SEARCH_NOW}
+                    self.emit("retract")
+                    continue
+                if invented:
+                    answer = {**answer, "content": without_links(said, invented)}
+                    self.emit("retract")
+                    self.emit("text", answer["content"])
+                    self.emit("notice", "ตัดลิงก์ที่ AI แต่งขึ้นเองออก %d ลิงก์" % len(invented))
             history.append(answer)
             self.emit("stats", stats)
             if stats.get("done_reason") == "length":
@@ -197,6 +224,7 @@ class Chat:
                         history.append(self._result(left, "The user pressed Stop."))
                     raise
                 seen.add(key)
+                read = read or (call.get("function") or {}).get("name") in ("web_search", "open_page")
                 history.append(self._result(call, content))
 
     @staticmethod

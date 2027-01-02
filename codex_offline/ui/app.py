@@ -166,14 +166,25 @@ def say(text):
         print(text, flush=True)
 
 
+def somebody_there():
+    """Can a person answer a question now? Not when a test or an AI started us without a keyboard."""
+    if sys.stdin is None:       # the EXE and pythonw: opened with the mouse
+        return True
+    try:
+        import ctypes
+        import msvcrt
+        return bool(ctypes.WinDLL("kernel32").GetConsoleMode(ctypes.c_void_p(msvcrt.get_osfhandle(sys.stdin.fileno())), ctypes.byref(ctypes.c_uint32())))      # isatty() is also true for NUL
+    except (ImportError, OSError, ValueError, AttributeError):
+        return False
+
+
 def replace_other(single):
     """Another version is open: the user decides whether it gives its place to this one. True when it did."""
     try:
         other = (data_dir() / "running.txt").read_text(encoding="utf-8").strip()
     except OSError:
         other = ""      # before 0.12.6
-    # Without a person at the keyboard, as when the AI starts us, nobody could answer.
-    if os.name != "nt" or other == __version__ or sys.stdin is not None and not sys.stdin.isatty():
+    if os.name != "nt" or other == __version__ or not somebody_there():
         return False
     import ctypes
     box = ctypes.WinDLL("user32").MessageBoxW

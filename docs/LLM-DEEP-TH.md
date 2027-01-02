@@ -1,8 +1,8 @@
-# Codex AI Offline 0.12.16 | เอกสารเชิงลึกสำหรับ AI
+# Codex AI Offline 0.12.17 | เอกสารเชิงลึกสำหรับ AI
 
 เอกสารนี้ทำให้ AI เช่น Google Gemini และ NotebookLM เข้าใจโปรแกรมสามด้าน คือวิธีใช้ กลไกข้างใน และการไล่แก้ปัญหา ภาคผนวกท้ายไฟล์สร้างจากโค้ดด้วย `tools/make_llm_doc.py` ถ้าใส่ใน NotebookLM ให้ลบฉบับเก่าออกก่อน เพราะ 0.10.0 ลบระบบเดิมไปมาก
 
-ทดสอบแล้วแค่ไหน (0.12.15, 3 มกราคม 2027, RTX 4060 Laptop): เทสต์อัตโนมัติผ่านครบ 197 ข้อ ส่วนที่ลองกับ AI จริง:
+ทดสอบแล้วแค่ไหน (0.12.17, 3 มกราคม 2027, RTX 4060 Laptop): เทสต์อัตโนมัติผ่านครบ 201 ข้อ ส่วนที่ลองกับ AI จริง:
 
 | ความสามารถ | ลองกับ AI จริง |
 |---|---|
@@ -73,6 +73,8 @@
 - `run_command` (`core/shells.py`) ให้ AI เลือก shell ได้: PowerShell, CMD และ PowerShell 7 ถ้ามี รอได้ถึง 30 นาที หรือเปิดทิ้งเบื้องหลัง เปิดไม่จำกัด AI ใช้ได้เกือบทุกคำสั่ง ปิดไว้จะห้ามลบ เปลี่ยน Git ต่อเน็ต และออกนอกโปรเจกต์เหมือนเดิม `taskkill` และ `Stop-Process` ถูกแปลงเป็น `stop_program` จึงไม่ปิดตัวเอง ไม่รองรับ WSL
 - `run_tests`, `program_window`, `find_command` (`core/trying.py`, ตั้งแต่ 0.12.15): AI รันเทสต์เอง, ดู กด และพิมพ์ในหน้าต่างที่งานนั้นเปิดเอง (Qt/QML ได้ tkinter และ Windows Forms ไม่บอกปุ่ม), หาคำสั่งในเครื่องโดยไม่รันคำสั่งนั้น
 - โมเดล cloud (ตั้งแต่ 0.12.12, ปิดไว้ตั้งแต่แรก): สวิตช์ในตั้งค่า ใช้เฉพาะโมเดลฟรีของ opencode กับสองโหมดเขียนโค้ด ไฟล์ที่ AI อ่านออกจากเครื่อง ไม่รู้โควตา แชทปกติใช้ Ollama ในเครื่องเสมอ
+- ค้นเว็บ (ตั้งแต่ 0.12.17, `core/web.py`): `web_search` รับคำค้นและคำอังกฤษ (`english`) ค้นทั้งสองภาษา แล้วแนบข้อความเต็มของหน้าที่ดีที่สุดสูงสุด 3 หน้า (`_read`, `best_of`) หน้ายาวเลือกส่วนที่ตรงคำถาม เก็บหน้าไว้ 1 ชั่วโมง
+- ในแชท (`core/chat.py`): หลังค้นแล้วโมเดลที่คิดได้จะคิดก่อนตอบเสมอ ลิงก์ที่ไม่ได้มาจากการค้น หน้าเว็บ หรือผู้ใช้ ถูกส่งกลับให้ค้นจริงหนึ่งครั้ง แล้วตัดออก (`invented`, `without_links`) โหมดเขียนโค้ดยังไม่มีด่านลิงก์นี้
 - โมเดลในเครื่อง: เลือก `qwen3.5:9b` ก่อน แล้ว `qwen3.5:4b` เว้นแต่เจ้าของเลือกเอง
 - `system_status` (`core/system.py`) ให้ AI ดูโปรแกรมที่เปิดอยู่ ตัวที่ค้าง (หน้าต่างไม่ตอบสนอง) CPU แรม การ์ดจอ NVIDIA ดิสก์ และ Service ดูได้อย่างเดียว ไม่ส่งชื่อหน้าต่างให้ AI `stop_program` ปิดโปรเซสของ Windows ไม่ได้ทุกกรณี
 - สวิตช์ **ไม่จำกัด AI** (`free` ปิดไว้ตั้งแต่แรก อยู่ในหน้าตั้งค่า) ตัดข้อห้ามข้อถัดไปและพร็อกซีตายออก ยกเว้น `taskkill`, `Stop-Process` และ `kill` ที่ยังให้ใช้ `stop_program` แทน เพราะการปิดตามชื่อเคยปิด Codex AI ไปด้วย (เปิดไม่จำกัดแล้วปิดโปรแกรมอื่นได้ด้วยเลข PID) การตรวจงาน การย้อนไฟล์ในโปรเจกต์ และการรันเทสต์ยังทำงาน
@@ -188,7 +190,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 
 | ชื่อ | โหมด | พารามิเตอร์ | คำอธิบายที่โมเดลเห็น |
 |---|---|---|---|
-| `web_search` | ทุกโหมด เมื่อเปิดค้นเว็บ | query, news | Search the internet. Returns titles, addresses and short extracts; read a good one with open_page. |
+| `web_search` | ทุกโหมด เมื่อเปิดค้นเว็บ | query, english, news | Search the internet. Returns the text of the best pages, and titles and addresses of more; read on with open_page. |
 | `open_page` | ทุกโหมด เมื่อเปิดค้นเว็บ | url, part | Read a web page from the search results, from another page or from the user. |
 | `create_image` | แชทปกติ | prompt, shape | Make a new picture and show it to the user. Not for sexual pictures or for fakes of real people. |
 | `delete_files` | เขียนโค้ด | paths | Delete files or folders of the project. Commands such as del, rm and Remove-Item are refused, so use this. |
@@ -246,7 +248,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | ไฟล์ | คำอธิบายในโค้ด | คลาสและฟังก์ชัน |
 |---|---|---|
 | `codex_offline/__init__.py` | Codex AI Offline: a coding assistant that runs on local Ollama models. |  |
-| `codex_offline/core/chat.py` | The ordinary chat: question -> model -> answer, with web search when the user turned it on, and pictures. | tool_of, size_of, fit, with_images, arguments_of, written_call, Chat |
+| `codex_offline/core/chat.py` | The ordinary chat: question -> model -> answer, with web search when the user turned it on, and pictures. | tool_of, size_of, fit, with_images, arguments_of, written_call, without_links, Chat |
 | `codex_offline/core/check.py` | Finds what a change broke, without running any code: syntax, unknown names, and names other files still use. | Module, new_problems |
 | `codex_offline/core/copies.py` | The last good state of a project, kept outside of it, so that half finished work can be taken back. | Copy |
 | `codex_offline/core/download.py` | Downloads one large file, only when the user pressed a button. Fixed address, checked with SHA-256. | program_folder, fetch |
@@ -273,10 +275,10 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `codex_offline/core/update.py` | Asks GitHub whether a newer version was released. It never downloads or installs anything. | number, newest, is_newer, format_diff |
 | `codex_offline/core/verify_db.py` | Verify the history database exists and show its contents |  |
 | `codex_offline/core/voice.py` | System TTS: short spoken notices, so the user need not watch the window. | find_cable, play, Voice |
-| `codex_offline/core/web.py` | Our own web search: asks several open sources at once and ranks the answers, without an account. | public_address, fetch, decode, readable, mwmbl, wikipedia, hackernews, shorter, patiently, stackoverflow, microsoft, answers_of, topic, news, ollama, words_of, pieces_of, likeness, part_of, rank, Web, lock_key, unlock_key |
+| `codex_offline/core/web.py` | Our own web search: asks several open sources at once and ranks the answers, without an account. | public_address, fetch, decode, readable, mwmbl, wikipedia, hackernews, shorter, patiently, stackoverflow, microsoft, answers_of, topic, news, ollama, words_of, pieces_of, likeness, part_of, best_of, rank, Web, lock_key, unlock_key |
 | `codex_offline/core/worklog.py` | The project's work log: ai-log/2027-01-02.md, one record per task, written by the app and not by the model. | clean, record, today, append, newest |
 | `codex_offline/core/workspace.py` | The project folder: its files, what the AI changed in them, and running commands there. | ToolError, TextFile, Change, decode, Workspace |
-| `codex_offline/ui/app.py` | Starts Qt Quick and shows the window. | OfflineNetwork, setup_logging, create, self_test, check_itself, say, replace_other, tidy_copies, hand_over, main |
+| `codex_offline/ui/app.py` | Starts Qt Quick and shows the window. | OfflineNetwork, setup_logging, create, self_test, check_itself, say, somebody_there, replace_other, tidy_copies, hand_over, main |
 | `codex_offline/ui/backend.py` | Everything QML talks to: the three modes, project files, editor, settings. | Backend |
 | `codex_offline/ui/common.py` | Names that the parts of the backend share. |  |
 | `codex_offline/ui/models.py` | List model for QML views, based on Streamer Suite's gui/qt/models.py. | RowsModel |

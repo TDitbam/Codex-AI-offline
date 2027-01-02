@@ -8,9 +8,9 @@
 
 | อยากได้ | ใช้อันไหน |
 |---|---|
-| รุ่นล่าสุด ผ่านเทสต์ 197 ข้อ | `installer\Codex-AI-Offline-Setup-v0.12.15.exe` หรือหน้า Releases |
+| รุ่นล่าสุด ผ่านเทสต์ 201 ข้อ | `installer\Codex-AI-Offline-Setup-v0.12.17.exe` หรือหน้า Releases |
 | รุ่นก่อนหน้า | `installer\Codex-AI-Offline-Setup-v0.10.0.exe` |
-| โค้ดที่ผ่านเทสต์ครบ | tag `v0.12.15` |
+| โค้ดที่ผ่านเทสต์ครบ | tag `v0.12.17` |
 
 ## 2. ทำตามลำดับนี้
 

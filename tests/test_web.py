@@ -98,6 +98,30 @@ class Search(unittest.TestCase):
         self.assertEqual(web.rank("run python tests", [(0.2, [("Mare and twister", "https://a.example/1", "nothing of it")]), (0.3, [("Python tests", "https://a.example/2", "run")])]),
                          [("Python tests", "https://a.example/2", "run")])
 
+    def test_thai_is_searched_in_english_too(self):
+        source = lambda query: [("Copy files", "https://en.example/", "copy files fast")] if query == "copy files" else []
+        for given, wanted in (({"english": "copy files"}, True), ({}, False), ({"english": "ก๊อป"}, False), ({"query": "คัดลอก copy files"}, True)):
+            with mock.patch.object(web, "mwmbl", source), mock.patch.object(web, "wikipedia", lambda query, language: [("คัดลอก ไฟล์", "https://th.example/", "คัดลอก ไฟล์")] if language == "th" else []), \
+                    mock.patch.object(web, "hackernews", return_value=[]), mock.patch.object(web, "fetch", side_effect=ToolError("down")):
+                said = web.Web().search({"query": "คัดลอก ไฟล์", **given}, self.cancel)
+            self.assertIn("https://th.example/", said)
+            self.assertIn("answer in Thai", said)
+            self.assertEqual("https://en.example/" in said, wanted)
+
+    def test_the_text_of_the_best_pages_comes_along(self):
+        long = "start\n" + "nothing here\n" * 3000 + "the whale eats krill\n" + "nothing here\n" * 3000
+        pages = {"https://a.example/1": "<title>One</title><p>%s</p>" % ("whale text " * 40), "https://a.example/2": long.replace("\n", "<br>")}
+        fetch = lambda url, *more: (url, "text/html; charset=utf-8", pages[url].encode()) if url in pages else (_ for _ in ()).throw(ToolError("down"))
+        hits = [("Whale %d" % n, "https://a.example/%d" % n, "whale") for n in range(1, 5)]
+        with mock.patch.object(web, "mwmbl", return_value=hits), mock.patch.object(web, "wikipedia", return_value=[]), mock.patch.object(web, "hackernews", return_value=[]), \
+                mock.patch.object(web, "fetch", side_effect=fetch), mock.patch.dict(web._pages, clear=True):
+            said = web.Web(max_chars=2000).search({"query": "whale krill"}, self.cancel)
+        self.assertIn("=== Page 1: One\nhttps://a.example/1\nwhale text", said)
+        self.assertIn("the whale eats krill", said)      # from the middle of a long page
+        self.assertIn("Not the whole page", said)
+        self.assertIn("4. Whale 4", said)
+        self.assertLess(len(said), 8000)
+
     def test_long_questions_are_asked_again_shorter(self):
         self.assertEqual(web.shorter("PySide6 QApplication clipboard setText QClipboard"), ["setText QClipboard", "PySide6 clipboard"])
         self.assertEqual(web.shorter("PySide6 set text clipboard copy"), ["PySide6 clipboard"])

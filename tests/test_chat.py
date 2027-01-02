@@ -18,6 +18,18 @@ class Talking(unittest.TestCase):
         self.chat = chat.Chat(OllamaClient(self.fake.url), lambda *event: self.events.append(event), web.Web(given="https://a.example/x") if online else None, summary)
         self.chat.run(self.history, "coder:1b", num_ctx, self.cancel)
 
+    def test_made_up_links_never_reach_the_user(self):
+        self.history = [{"role": "user", "content": "ค้นเว็บเรื่องแมว"}]
+        lie = {"text": "แมว [NASA](https://nasa.example/cat) ดู https://x.example/b"}
+        self.go(lie, lie, online=True)
+        self.assertEqual(self.history[-1]["content"], "แมว NASA ดู ")
+        self.assertEqual([kind for kind, *_ in self.events].count("retract"), 2)
+        self.assertIn("IMPORTANT", self.fake.requests[-1]["messages"][0]["content"])
+        self.history, self.events = [{"role": "user", "content": "สวัสดี"}], []
+        self.go({"text": "ดู https://a.example/x"}, online=True)      # the user gave this one
+        self.assertEqual(self.history[-1]["content"], "ดู https://a.example/x")
+        self.assertNotIn("retract", [kind for kind, *_ in self.events])
+
     def test_answer_without_tools(self):
         self.go({"text": "ดี|ครับ"}, summary="เคยคุยเรื่องแมว")
         self.assertEqual(self.history[-1]["content"], "ดีครับ")

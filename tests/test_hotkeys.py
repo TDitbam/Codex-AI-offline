@@ -72,7 +72,7 @@ class Starting(unittest.TestCase):
 
     def start(self, *arguments, home):
         return subprocess.run([sys.executable, "-X", "utf8", "main.py", *arguments], cwd=Path(__file__).resolve().parents[1], env={**os.environ, "CODEX_OFFLINE_HOME": home},
-                              stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", timeout=40)
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", timeout=40)       # a question on the screen would wait for ever
 
     def test_self_test_says_how_it_went(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home:
