@@ -1,4 +1,4 @@
-# Codex AI Offline 0.12.10 | เอกสารเชิงลึกสำหรับ AI
+# Codex AI Offline 0.12.11 | เอกสารเชิงลึกสำหรับ AI
 
 เอกสารนี้ทำให้ AI เช่น Google Gemini และ NotebookLM เข้าใจโปรแกรมสามด้าน คือวิธีใช้ กลไกข้างใน และการไล่แก้ปัญหา ภาคผนวกท้ายไฟล์สร้างจากโค้ดด้วย `tools/make_llm_doc.py` ถ้าใส่ใน NotebookLM ให้ลบฉบับเก่าออกก่อน เพราะ 0.10.0 ลบระบบเดิมไปมาก
 
@@ -251,7 +251,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `codex_offline/core/hotkeys.py` | Keyboard keys that work in every program (RegisterHotKey). From Streamer Suite. | tidy, problem, codes, key_name, HotkeyListener |
 | `codex_offline/core/images.py` | Making pictures on this PC with stable-diffusion.cpp and the Z-Image-Turbo model. | engine_folder, engine, missing, ready, need, download, draw, new_name |
 | `codex_offline/core/night.py` | The mode for 24 hours: the owner says what they want, agrees to a list of steps, and opencode does one after the other. | Night, keep_awake |
-| `codex_offline/core/night_checks.py` | Facts about the work of the night that need no AI: does the program start, were tests weakened, what is scrap. | try_start, weakened, scratch |
+| `codex_offline/core/night_checks.py` | Facts about the work of the night that need no AI: does the program start, do its tests pass, were tests weakened, what is scrap. | try_start, test_files, run_tests, weakened, scratch |
 | `codex_offline/core/night_plan.py` | The goal and the steps of the night on disk, and reading what the models write about steps. | Plan, steps_in, is_new, unwanted, verdict |
 | `codex_offline/core/night_texts.py` | What the night says to the models. Only words; who says them when is in night.py. |  |
 | `codex_offline/core/night_worker.py` | The tools of the night: opencode, the models, looking at the program, and taking work back. | Broken, Stumbled, Stuck, Worker |

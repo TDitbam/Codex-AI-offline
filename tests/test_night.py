@@ -1,5 +1,6 @@
 """The night without opencode and Ollama: both are replaced, Git and the program are real."""
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -38,7 +39,7 @@ class Base(unittest.TestCase):
             self.addCleanup(patch.stop)
 
     def command(self, command, cancel=None, timeout=0):
-        done = subprocess.run([sys.executable, *command.split('" ', 1)[1].split()], cwd=self.root, capture_output=True, text=True, encoding="utf-8", timeout=20,
+        done = subprocess.run([sys.executable, *re.split(r'python(?:\.exe)?"? ', command)[1].replace('"', "").split()], cwd=self.root, capture_output=True, text=True, encoding="utf-8", timeout=20,
                               env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
         return done.returncode, (done.stdout + done.stderr).strip()
 
@@ -235,10 +236,20 @@ class Steps(Base):
         self.assertIn("The program is broken", self.asked[1])
         self.assertEqual((self.states(), self.app()), ([night.DONE], APP))
 
-    def test_tests_are_never_run(self):
-        (self.root / "test_app.py").write_text("import unittest\nopen('was_run', 'w').close()\n")
-        self.go(self.write("app.py", TWO), jobs=["ก"])
-        self.assertEqual((self.states(), (self.root / "was_run").exists()), ([night.DONE], False))
+    def test_tests_that_passed_have_to_pass_again(self):
+        wrong = self.write("app.py", TWO.replace("return 1", "return 3"))
+        self.go(wrong, self.write("app.py", TWO), jobs=["ก"])
+        self.assertIn("test_one in test_app.py", self.asked[1])
+        self.assertIn("Repair the program, not the tests", self.asked[1])
+        self.assertEqual((self.states(), self.app()), ([night.DONE], TWO))
+        self.go(*[wrong] * 20, jobs=["ข"])
+        self.assertEqual((self.states(), self.app()), ([night.FAILED], TWO))
+
+    def test_what_failed_before_is_not_its_fault(self):
+        (self.root / "app.py").write_bytes(APP.replace("return 1", "return 3").encode())
+        self.go(self.write("more.py", "y = 1\n"), self.write("app.py", APP), self.write("app.py", APP.replace("return 1", "return 4")), self.write("app.py", TWO), jobs=["ก", "ข", "ค"])
+        self.assertEqual((self.states(), self.app()), ([night.DONE] * 3, TWO))
+        self.assertIn("test_one in test_app.py", self.asked[3])      # repaired by the second step, so it counts from then on
 
     def test_two_times_wrong_then_it_looks_for_the_cause(self):
         bad = self.write("app.py", CRASHES)

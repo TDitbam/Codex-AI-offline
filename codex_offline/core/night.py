@@ -1,7 +1,7 @@
 """The mode for 24 hours: the owner says what they want, agrees to a list of steps, and opencode does one after the other.
 
 Nothing runs without a goal and a list the owner agreed to. Every step is judged by facts first: the app
-looks for broken code and starts the program. Tests are not run. What is not good enough is taken back completely, also after a
+looks for broken code, starts the program and runs its tests: what passed before has to pass again. What is not good enough is taken back completely, also after a
 power cut and without Git, see copies.py. When the list is done, the AI thinks of the
 next steps itself and goes on until the owner stops it (``go_on``); without that it stops there.
 
@@ -255,7 +255,7 @@ class Night(Worker):
         before, state, tries, note, good = self._runs, WAITING, step["tries"] + 1, step["note"], False
         if self._strike_step != step["id"]:
             self._strike_step, self._strikes = step["id"], 0
-        self._did, self._wrongs = [], []
+        self._did, self._wrongs, self._red_now = [], [], None
         try:
             try:
                 good, note = self._improve(step, cancel)
@@ -291,6 +291,8 @@ class Night(Worker):
         self._write("เก็บไว้" if good else "ย้อนกลับ", "%s → %s" % (step["text"][:160], note), paths)
         if good:
             self._kept += bool(paths)
+            if self._red is not None and self._red_now is not None:
+                self._red &= self._red_now      # a test that was repaired has to pass from now on
             try:
                 if self.branch and paths:
                     git.commit(self.workspace, paths + [RECORD], "AI: " + clean(step["text"], self.workspace.root)[:100])
@@ -306,20 +308,8 @@ class Night(Worker):
             full = self.workspace.resolve(RECORD, writing=True)
             full.parent.mkdir(parents=True, exist_ok=True)
             new = not full.exists()
-            temp_full = "temp_loop.md"
             with open(full, "a", encoding="utf-8", newline="\n") as file:
                 file.write((HEAD if new else "") + clean(line, self.workspace.root))
-            try:
-                with open(temp_full, "w", encoding="utf-8", newline="\n") as file:
-                    file.write(HEAD)
-            except (ToolError, OSError) as error:
-                log.warning("เขียนไฟล์ทดสอบล้มเหลว จะใช้ backup แทน: %s", error)
-                try:
-                    temp_backup = full.with_name("temp_loop.md.backup")
-                    with open(temp_backup, "w", encoding="utf-8", newline="\n") as file:
-                        file.write(HEAD)
-                except (ToolError, OSError) as e2:
-                    log.warning("ใช้ backup แล้วยังเขียนไม่ได้: %s", e2)
         except (ToolError, OSError) as error:
             raise Broken("ข้อความเขียนบันทึกไม่สมบูรณ์\n- ข้อผิดพลาด: %s\n- โปรดลองใหม่อีกครั้ง" % error) from error
 
@@ -337,6 +327,7 @@ class Night(Worker):
             self._runs, shown = self._look(cancel)
             self._trouble = self._facts(self._runs) + (
                 "\nOutput of the program:\n" + shown[-1500:] if self._runs == CRASH else "")
+            self._remember_tests(cancel)
             while not self._off.is_set():
                 step = self.plan.next()
                 if step is None:

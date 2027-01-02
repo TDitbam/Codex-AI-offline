@@ -1,10 +1,14 @@
-"""Facts about the work of the night that need no AI: does the program start, were tests weakened, what is scrap."""
+"""Facts about the work of the night that need no AI: does the program start, do its tests pass, were tests weakened, what is scrap."""
 import re
+from concurrent.futures import ThreadPoolExecutor
 
+from .project import python_of
 from .worklog import FOLDER
 from .workspace import decode, ToolError
 
 START_SECONDS = 8       # a program that still runs then has started well
+TEST_SECONDS = 120      # for one file of tests
+AT_ONCE = 8             # files of tests at the same time
 CRASH, SILENT, RUNS = 0, 1, 2
 _STATES = {CRASH: "it CRASHES when it is started", SILENT: "it ends at once and shows nothing", RUNS: "it starts and runs"}
 _TEST_FILE = re.compile(r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*$|[._-](test|spec)\.[^/]+$|(^|/)conftest\.py$", re.I)
@@ -26,6 +30,33 @@ def try_start(workspace, command, cancel):
     if code and code != 0 and ("usage" not in output.lower()):
         return CRASH, output
     return (RUNS if output else SILENT), output
+
+
+def test_files(workspace):
+    """{file: the program that runs it} for tests in Python."""
+    found = {}
+    for name in workspace.file_names():
+        if re.search(r"(^|/)(test_[^/]*|[^/]*_test)\.py$", name):
+            try:
+                text = workspace.load(name).text
+            except (ToolError, OSError):
+                continue
+            if re.search(r"^\s*(?:async\s+)?def test_", text, re.M):
+                found[name] = "unittest" if "unittest" in text else "pytest -q"
+    return found
+
+
+def run_tests(workspace, files, cancel):
+    """{test that fails: the end of what its file printed}. Each file runs by itself, so one that hangs does not stop the others."""
+    def one(item):
+        name, runner = item
+        code, output = workspace.run_command('$env:QT_QPA_PLATFORM = "offscreen"; %s -X utf8 -m %s "%s"' % (python_of(workspace.root), runner, name), cancel, TEST_SECONDS)
+        if not code or "No module named pytest" in output or re.search(r"^(?:Ran 0 tests|no tests ran)", output, re.M):
+            return {}
+        failed = re.findall(r"^(?:FAIL|ERROR): (\S+) \(", output, re.M) + re.findall(r"^(?:FAILED|ERROR) \S+?::(\S+)", output, re.M)
+        return {"%s in %s" % (test, name): output for test in failed or ["(the whole file stops)"]}
+    with ThreadPoolExecutor(AT_ONCE) as pool:
+        return {test: output for part in pool.map(one, files.items()) for test, output in part.items()}
 
 
 def _text(raw):

@@ -5,7 +5,7 @@ from contextlib import contextmanager
 
 from . import git, opencode
 from .check import new_problems
-from .night_checks import _STATES, CRASH, RUNS, scratch, SILENT, try_start, weakened
+from .night_checks import _STATES, CRASH, run_tests, RUNS, scratch, SILENT, test_files, try_start, weakened
 from .ollama import Cancelled, CancelToken, OllamaClient, OllamaError
 from .project import suggest_start
 from .night_texts import NO_SEARCH, SEARCH, SOLVE
@@ -51,6 +51,7 @@ class Worker:
         self._start_given = self.start_command = start_command.strip()
         self.branch, self._off, self._server = "", threading.Event(), None
         self._runs, self._there, self._wanted = None, None, ""
+        self._red, self._red_now = None, None       # tests that failed before the running step, and the last time
         self._wrongs = []       # what was wrong in the running step, one entry for each time
         self._trouble = ""      # what was wrong before the first step
 
@@ -168,7 +169,35 @@ class Worker:
         # What was broken before the step says nothing about it.
         if runs is not None and runs < (SILENT if self._runs is None else self._runs):
             found.append("The program is broken: %s. Command: %s\n%s" % (_STATES[runs], self.start_command, shown[-2000:]))
+        if not found and self.workspace.current_diff():
+            found += self._tests(cancel)
         return "\n".join(found), runs
+
+    def _test(self, files, cancel):
+        self.emit("doing", "กำลังรัน test %d ไฟล์..." % len(files))
+        return run_tests(self.workspace, files, cancel)
+
+    def _remember_tests(self, cancel):
+        """What fails before the AI starts is not its fault."""
+        files = test_files(self.workspace)
+        failed = self._test(files, cancel) if files else {}
+        self._red = set(failed)
+        if files:
+            self.emit("tool", {"text": "รัน test ก่อนเริ่ม  %d ไฟล์ ไม่ผ่านอยู่แล้ว %d ข้อ" % (len(files), len(failed)), "ok": True, "detail": "\n".join(sorted(failed))})
+
+    def _tests(self, cancel):
+        """Tests that passed before this step and fail now, as sentences for opencode."""
+        files = test_files(self.workspace)
+        if self._red is None or not files:
+            return []
+        failed = self._test(files, cancel)
+        self._red_now, new = set(failed), set(failed) - self._red
+        if new:     # some tests fail now and then: only what fails again counts
+            again = self._test({name: runner for name, runner in files.items() if any(test.endswith(" in " + name) for test in new)}, cancel)
+            failed, new = {**failed, **again}, new & set(again)
+        self.emit("tool", {"text": "รัน test  " + ("ไม่ผ่าน %d ข้อที่เคยผ่าน" % len(new) if new else "ผ่าน %d ไฟล์" % len(files)), "ok": not new,
+                           "detail": "\n".join(sorted(new)) + ("\n\n" + failed[min(new)][-4000:] if new else "")})
+        return ["Tests that passed before your change fail now: %s. Repair the program, not the tests.\n%s" % (", ".join(sorted(new)[:10]), failed[min(new)][-2000:])] if new else []
 
     def _next_try(self, problem, text):
         """What to say to opencode: ``text``, or after STOP_GUESSING times that it should find the cause and a way out first."""

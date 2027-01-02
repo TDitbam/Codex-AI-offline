@@ -66,7 +66,7 @@ It is good when: {check}
 
 {facts}
 - Read the code it is about first. Then change the files; do not only describe the change. Keep everything that works already.
-- Do not write or run tests, that only costs time here: try the changed function once with a short command and look at what really comes out. Leave existing tests as they are.
+- Do not write or run tests: the app runs the existing ones after your work, and what passed before has to pass again. Try the changed function once with a short command and look at what really comes out. Leave existing tests as they are.
 - Never start something that waits for input or runs forever. To test such code, move the logic into a function.
 - {installed} Do not use Git: the app keeps the good steps itself.
 - Do not make extra files to try something, and no summaries: use a short command instead.{rules}
