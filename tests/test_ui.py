@@ -55,6 +55,7 @@ class Window(unittest.TestCase):
             patch.start()
         cls.app, cls.engine, cls.backend = create(["test", "--graphics=software"], cls.store)
         cls.window = cls.engine.rootObjects()[0]
+        cls.window.setWidth(1200)       # a screen of 800 would hide the sidebar
         cls.backend.refreshModels()
         cls.wait(lambda: cls.backend.state["online"])
         assert cls.backend.state["mode"] == "chat"

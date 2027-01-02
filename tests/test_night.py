@@ -251,6 +251,15 @@ class Steps(Base):
         self.assertEqual((self.states(), self.app()), ([night.DONE] * 3, TWO))
         self.assertIn("test_one in test_app.py", self.asked[3])      # repaired by the second step, so it counts from then on
 
+    def test_plan_survives_a_restart_and_goes_on_thinking(self):
+        self.plan.start("x", [("ก", "ok")])
+        self.plan.mark(self.plan.steps[0]["id"], state=night.DONE, note="n")
+        for number in range(1, 30):
+            self.assertEqual(self.plan.new_round(), number)
+        again = night.Plan(self.home, self.root)
+        self.assertEqual((again.steps, again.rounds), (self.plan.steps, 29))
+        self.assertFalse(night.is_new("เพิ่มปุ่มล้าง", ["อย่างอื่นที่ %d ซึ่งยาวพอสมควร" % number for number in range(50)] + ["เพิ่มปุ่มล้าง"]))
+
     def test_two_times_wrong_then_it_looks_for_the_cause(self):
         bad = self.write("app.py", CRASHES)
         self.go(bad, bad, self.write("app.py", TWO), jobs=["ก"])

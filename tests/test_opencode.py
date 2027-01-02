@@ -142,7 +142,7 @@ class Running(Base):
             opencode.run("go", self.root, "m", 8192, False, self.home, lambda *_event: None, self.cancel, free=True)
         self.assertIsNone(json.loads((self.home / "state.json").read_text())["proxy"])
         made = json.loads((self.home / "config/opencode/opencode.json").read_text(encoding="utf-8"))
-        self.assertEqual({rule["action"] for rule in made["permissions"] if rule["effect"] == "deny"}, {"question", "opencode_*", "execute", "shell"})
+        self.assertEqual({rule["action"] for rule in made["permissions"] if rule["effect"] == "deny"}, {"question", "opencode_*", "execute", "shell", "websearch"})
         self.assertEqual({rule["resource"].split()[0].removesuffix(".exe") for rule in made["permissions"] if rule["action"] == "shell"}, set(opencode.ENDING))
         self.assertIn("app", made["mcp"]["servers"])
         (self.root / "b.txt").write_bytes(b"b")

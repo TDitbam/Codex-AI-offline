@@ -69,8 +69,8 @@ def refusal(command, root, refused):
 
 def arguments(shell, command):
     """What to start. A text instead of a list for cmd, which has its own idea of quotes."""
-    if shell == "cmd":
-        return 'cmd.exe /d /s /c "chcp 65001>nul & %s"' % " & ".join(line.strip() for line in command.splitlines() if line.strip())
+    if shell == "cmd":      # only a cmd that starts after chcp writes Thai; the command comes from the environment, so the first one cannot misread it
+        return 'cmd.exe /d /v:on /s /c "chcp 65001>nul & cmd.exe /d /v:off /s /c "!CODEX_RUN!""'
     script = "[Console]::OutputEncoding = [Text.Encoding]::UTF8\n" + command + "\n$ok = $?; if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }; if (-not $ok) { exit 1 }"
     return [shell + ".exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]
 
@@ -105,6 +105,7 @@ class Runner:
             if why:
                 raise ToolError(why + " The owner can allow everything with the switch \"ไม่จำกัด AI\" in the settings.")
         what = arguments(shell, command)
+        self.env["CODEX_RUN"] = " & ".join(line.strip() for line in command.splitlines() if line.strip()) if shell == "cmd" else ""
         if str(given.get("background") or "").strip().lower() in ("yes", "true", "1"):
             process = self._popen(what, subprocess.DEVNULL)
             return "Started with process id %d. Look at it with system_status and end it with stop_program." % process.pid

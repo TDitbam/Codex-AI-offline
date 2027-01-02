@@ -193,6 +193,7 @@ class Running(Base):
     @unittest.skipUnless(os.name == "nt", "Windows")
     def test_shells(self):
         self.assertEqual(self.run_it("echo one&& echo สอง", "cmd"), "Exit code: 0\none\nสอง")
+        self.assertEqual(self.run_it('echo "a & b" & echo c! & if 1==1 (echo "d")\nexit 5', "cmd"), 'Exit code: 5\n"a & b" \nc! \n"d"')
         self.assertIn("Exit code: 3", self.run_it("exit 3", "cmd"))
         self.assertEqual(self.run_it("$a = 'สาม'; $a"), "Exit code: 0\nสาม")
         self.assertIn(str(self.root), self.run_it("cd", "bat"))
