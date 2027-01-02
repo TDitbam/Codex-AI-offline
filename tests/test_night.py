@@ -60,12 +60,13 @@ class Base(unittest.TestCase):
         self.reviews = []
         return night.Night(mock.Mock(), Workspace(self.root), lambda kind, value=None: self.events.append((kind, value)), "m", 16384, None, self.plan, self.copy, self.home)
 
-    def go(self, *steps, jobs=(), said=()):
+    def go(self, *steps, jobs=(), said=(), go_on=False):
         self.steps, self.said = list(steps), list(said)
         if jobs:
             self.plan.start("เป้าหมาย", [(job, "") for job in jobs])
         self.plan.approve()
         self.night = self.worker()
+        self.night.go_on = go_on
         self.night.run(self.cancel)
 
     def states(self):
@@ -185,6 +186,53 @@ class Steps(Base):
         self.assertIn("Output of the tests", self.asked[0])
         self.assertIn("The tests fail", self.asked[1])
         self.assertEqual((self.states(), self.app()), ([night.DONE], APP))
+
+
+class ThinkingOn(Base):
+    def think(self, *steps):
+        return lambda: "\n".join("STEP: %s | CHECK: ได้ผล" % step for step in steps)
+
+    def stop_after(self, step):
+        def last():
+            self.night.finish()
+            return step()
+        return last
+
+    def test_goes_on_with_its_own_steps(self):
+        self.go(self.write("app.py", TWO), self.think("เพิ่มไฟล์ three", "เพิ่ม two อีก", "ก"), self.write("three.py", "x = 3\n"),
+                self.think("บันทึกผลลงไฟล์"), self.stop_after(self.write("four.py", "x = 4\n")), jobs=["เพิ่ม two"], go_on=True)
+        self.assertEqual([(step["text"], step["own"], step["state"]) for step in self.plan.shown()],
+                         [("เพิ่ม two", False, night.DONE), ("เพิ่มไฟล์ three", True, night.DONE), ("บันทึกผลลงไฟล์", True, night.DONE)])
+        self.assertIn(night.LOOK_FOR[0], self.asked[1])
+        self.assertIn("[done] เพิ่ม two", self.asked[1])
+        self.assertEqual(night.Plan(self.home, self.root).rounds, self.plan.rounds)
+
+    def test_looking_changes_nothing_and_the_same_is_not_done_again(self):
+        def look():
+            (self.root / "app.py").write_text("broken while looking")
+            return "STEP: เพิ่มฟังก์ชัน two ใน app.py | CHECK: ได้ 2"
+        self.plan.start("เป้าหมาย", [("เพิ่มฟังก์ชัน two ใน app.py", "")])
+        self.go(self.write("app.py", TWO), *[look] * 30, go_on=True)
+        self.assertEqual((len(self.plan.shown()), self.app()), (1, TWO))
+        self.assertEqual(len(self.asked), 1 + night.MAX_BARREN)     # then it gives up instead of burning power
+        self.assertIn("ไม่ได้อะไรเพิ่ม", self.notices())
+        self.assertEqual({focus for focus in night.LOOK_FOR if any(focus in text for text in self.asked)}, set(night.LOOK_FOR))
+
+    def test_crash_while_thinking(self):
+        self.go(self.write("app.py", TWO), lambda: ("ses", "", "พัง"), self.think("เพิ่มไฟล์ three"), self.stop_after(self.write("three.py", "x = 3\n")), jobs=["เพิ่ม two"], go_on=True)
+        self.assertEqual(self.states(), [night.DONE] * 2)
+
+    def test_full_list_makes_room_and_remembers(self):
+        self.plan.start("x", [("งานที่ %d" % number, "") for number in range(night.MAX_STEPS)])
+        self.assertFalse(self.plan.add("อีกข้อ"))       # all of them still wait
+        self.plan.mark(self.plan.steps[0]["id"], state=night.DONE)
+        self.assertTrue(self.plan.add("อีกข้อ"))
+        again = night.Plan(self.home, self.root)
+        self.assertEqual((len(again.steps), again.known()[0]), (night.MAX_STEPS, ("งานที่ 0", night.DONE)))
+
+    def test_likeness(self):
+        self.assertFalse(night.is_new("เพิ่มปุ่มล้างหน้าจอ ใน app.py", ["เพิ่มปุ่มล้างหน้าจอใน app.py"]))
+        self.assertTrue(night.is_new("บันทึกประวัติลงไฟล์", ["เพิ่มปุ่มล้างหน้าจอใน app.py"]))
 
 
 if __name__ == "__main__":

@@ -45,6 +45,7 @@ class Window(unittest.TestCase):
         cls.store = Store(base / "data")
         cls.store.settings["url"] = cls.fake.url
         cls.store.settings["tts_off"] = ["ollama"]
+        cls.store.settings["go_on"] = False     # only where a test wants it
         # Whatever this PC has: the tests never start the real opencode.
         cls.patches = [mock.patch.object(opencode, "program", return_value=["x"]), mock.patch.object(opencode, "run", lambda *all, **more: cls.opencode(*all, **more)),
                        mock.patch.object(night.Night, "_ollama", lambda _self, cancel: None), mock.patch.object(night.Night, "_say", lambda *_all: "ครบ\nYES"),
@@ -293,6 +294,31 @@ class Window(unittest.TestCase):
         self.assertEqual((self.backend.state["goal"], len(self.backend.state["steps"])), ("นับเลขได้", 3))
         for path in self.project.glob("made*.py"):
             path.unlink()
+
+    def test_night_thinks_of_more(self):
+        def work(question, root, emit, cancel):
+            if "think for yourself" in question:
+                return "STEP: เพิ่มอย่างใหม่ | CHECK: ได้"
+            (root / ("made%d.py" % len(self.asked))).write_text("x = 1\n")
+            if "<step>\nเพิ่มอย่างใหม่" in question:
+                self.backend._night.finish()
+        Window.work = staticmethod(work)
+        self.mode("night")
+        self.backend._plan.start("เป้าหมาย", [("งานแรก", "")])
+        self.backend._show_steps()
+        self.item("goOnSwitch").setProperty("checked", True)
+        self.item("goOnSwitch").toggled.emit()
+        try:
+            self.click("startButton")
+            self.idle()
+            self.assertEqual([(step["own"], step["state"]) for step in self.backend.state["steps"]], [(False, "done"), (True, "done")])
+            self.assertIn("คิดงานต่อ", self.item("startButton").property("label"))      # may be started again
+        finally:
+            self.backend.setSetting("go_on", False)
+            self.backend._plan.start("", [])
+            self.backend._show_steps()
+            for path in self.project.glob("made*.py"):
+                path.unlink()
 
     def test_opencode_is_asked_for_first(self):
         with mock.patch.object(opencode, "program", return_value=None):

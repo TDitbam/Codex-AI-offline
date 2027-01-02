@@ -107,7 +107,7 @@ Rectangle {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 1
-                    Text { Layout.fillWidth: true; text: (row.index + 1) + ". " + row.modelData.text; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Theme.text }
+                    Text { Layout.fillWidth: true; text: (row.index + 1) + ". " + (row.modelData.own ? "[AI คิดเอง] " : "") + row.modelData.text; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Theme.text }
                     Note { visible: text.length > 0; text: row.modelData.note ? "→ " + row.modelData.note : row.modelData.check ? "เช็กว่า: " + row.modelData.check : "" }
                 }
                 AppButton { Layout.alignment: Qt.AlignTop; implicitHeight: 24; implicitWidth: 74; kind: "ghost"; label: "ทำอีกครั้ง"; font.pixelSize: Theme.smallSize
@@ -124,13 +124,15 @@ Rectangle {
             AppButton {
                 objectName: "startButton"
                 kind: panel.idle ? "success" : "neutral"
-                label: panel.idle ? "2. เริ่มทำ (" + panel.waiting + ")" : panel.s.night === "ending" ? "จะหยุดหลังขั้นนี้" : "หยุดหลังขั้นนี้"
+                label: panel.idle ? panel.waiting === 0 && panel.s.go_on && panel.steps.length ? "2. ให้ AI คิดงานต่อ" : "2. เริ่มทำ (" + panel.waiting + ")" : panel.s.night === "ending" ? "จะหยุดหลังขั้นนี้" : "หยุดหลังขั้นนี้"
                 visible: panel.s.night !== "planning"
-                enabled: panel.idle ? panel.waiting > 0 && !panel.s.busy : panel.s.night === "on"
+                enabled: panel.idle ? (panel.waiting > 0 || panel.s.go_on && panel.steps.length > 0) && !panel.s.busy : panel.s.night === "on"
                 onClicked: panel.idle ? Backend.startNight() : Backend.finishNight()
             }
             AppButton { objectName: "nightStop"; visible: !panel.idle; kind: "danger"; label: "หยุดทันที"; onClicked: Backend.stop() }
         }
+
+        AppSwitch { objectName: "goOnSwitch"; label: "ทำครบแล้วให้ AI คิดงานต่อเอง จนกว่าจะกดหยุด"; checked: panel.s.go_on; onToggled: Backend.setSetting("go_on", checked) }
 
         // ----- how the app checks the work -----
         RowLayout {
@@ -144,6 +146,6 @@ Rectangle {
                     placeholderText: panel.s.test_guess || "หาให้เอง"; onEditingFinished: Backend.setCommands(test.text, start.text) }
         }
         Text { objectName: "nightNote"; visible: text.length > 0; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.warning; text: panel.s.night_note; textFormat: Text.PlainText }
-        Note { text: (panel.s.is_admin ? "ตอนนี้มีสิทธิ์ admin โค้ดที่ AI เขียนจะรันด้วยสิทธิ์นี้ " : "") + "AI แก้ไฟล์และรันคำสั่งเองโดยไม่ถาม และลองเปิดโปรแกรมของคุณหลังทุกขั้น ขั้นที่ไม่ผ่านจะถูกย้อน ครบแล้วหยุดเอง อย่าแก้ไฟล์ในโปรเจกต์นี้ระหว่างทำ และอย่าพับจอโน้ตบุ๊ก" }
+        Note { text: (panel.s.is_admin ? "ตอนนี้มีสิทธิ์ admin โค้ดที่ AI เขียนจะรันด้วยสิทธิ์นี้ " : "") + "AI แก้ไฟล์และรันคำสั่งเองโดยไม่ถาม และลองเปิดโปรแกรมของคุณหลังทุกขั้น ขั้นที่ไม่ผ่านจะถูกย้อน " + (panel.s.go_on ? "ครบรายการแล้ว AI จะคิดงานต่อเอง" : "ครบแล้วหยุดเอง") + " อย่าแก้ไฟล์ในโปรเจกต์นี้ระหว่างทำ และอย่าพับจอโน้ตบุ๊ก" }
     }
 }

@@ -2,8 +2,10 @@
 
 Nothing runs without a goal and a list the owner agreed to. Every step is judged by facts first: the app
 starts the program and runs the tests. What is not good enough is taken back completely, also after a
-power cut and without Git, see copies.py. When the list is done it stops; it never makes up more work.
+power cut and without Git, see copies.py. When the list is done, the AI thinks of the
+next steps itself and goes on until the owner stops it (``go_on``); without that it stops there.
 """
+import difflib
 import hashlib
 import logging
 import re
@@ -26,6 +28,9 @@ HEAD = "# งานที่ AI ทำเองข้ามคืน\n\nโป�
 MAX_TRIES = 2           # of one step, then the next one gets its turn
 MAX_REPAIRS = 3         # times a step is sent back because something is broken
 MAX_STEPS, MAX_TEXT, MAX_DIFF = 40, 4000, 14000
+MAX_OWN = 5             # steps the AI may think of at once
+MAX_PAST = 300          # finished steps that are remembered, so that it does not think of them again
+MAX_BARREN = 10         # times in a row that its own steps brought nothing: twice through LOOK_FOR
 LONGEST_GO = 1800       # seconds for one go of opencode
 TEST_TIMEOUT = 600
 START_SECONDS = 8       # a program that still runs then has started well
@@ -58,6 +63,33 @@ STEP: what the program can do afterwards, and in which file | CHECK: what to do 
 - {installed}"""
 INSTALLED = "Use only what is installed: nothing can be downloaded or installed."
 FREE = "You may install packages when the goal really needs them."
+# One after the other, so that the AI does not think of the same kind of thing every time.
+LOOK_FOR = ("what the owner asked for and the program cannot do yet, or does only in part",
+            "mistakes: follow the code with real examples, also wrong input, empty input and very large values, and find where a wrong result or a crash comes out",
+            "the one ability that somebody who uses this program every day would miss most",
+            "important code that no test covers, where a mistake would not be noticed",
+            "what is hard or slow for the person who uses the program: unclear messages, too many actions, waiting")
+MORE = """You lead the work on this project. The owner is away and cannot be asked. All steps so far are finished, so think for yourself what has to be done next. Another AI does your steps one after the other. This is what the owner wants:
+<goal>
+{goal}
+</goal>
+
+Steps so far:
+{past}
+
+What the app knows about the project:
+{facts}
+
+Read the code with your tools first. Do not change any file now. This time look above all for: {focus}.
+Then write the next steps, 1 to {count} lines in exactly this form, in Thai language (ภาษาไทย):
+STEP: what the program can do afterwards, and in which file | CHECK: what to do and what must come out, with a real example
+
+- If the tests fail or the program is broken, repairing that is the first step.
+- Only what is really missing in the code you read. Nothing from the steps so far again, also not in other words. What could not be done before needs another, smaller way.
+- Stay with what the program is for. Keep everything that works. No rewriting, nothing about style, comments or documents.
+- The most useful thing first. One step is small enough for one go.
+- {installed}"""
+NO_GOAL = "The owner wrote no goal. See from the code and from the steps so far what the program is for, and make it better at that."
 LIST_NOW = "Write the final list now: only lines of the form STEP: ... | CHECK: ..."
 DO = """You work on this project alone while the owner is away. Nobody can answer questions, so decide yourself.
 The owner wants in the end:
@@ -129,27 +161,52 @@ class Plan:
         self.goal, self.ready = str(saved.get("goal") or ""), bool(saved.get("ready"))
         self.interrupted = bool(saved.get("working"))      # the app or the PC stopped in the middle of a step
         self._working = self.interrupted
+        self.rounds = saved["rounds"] if type(saved.get("rounds")) is int else 0        # how often the AI thought of more
+        self.past = [{"text": str(old["text"]), "state": DONE if old.get("state") == DONE else FAILED} for old in saved.get("past") or [] if isinstance(old, dict) and old.get("text")]
         self.steps = [{"id": str(step["id"]), "text": step["text"], "check": str(step.get("check") or ""), "note": str(step.get("note") or ""),
-                       "state": step["state"] if step.get("state") in (DONE, FAILED) else WAITING, "tries": step["tries"] if type(step.get("tries")) is int else 0}
+                       "state": step["state"] if step.get("state") in (DONE, FAILED) else WAITING, "tries": step["tries"] if type(step.get("tries")) is int else 0,
+                       "own": bool(step.get("own"))}
                       for step in saved.get("steps") or [] if isinstance(step, dict) and step.get("id") and isinstance(step.get("text"), str)]
 
     def _save(self):
-        _write(self._path, {"goal": self.goal, "ready": self.ready, "working": self._working, "steps": self.steps})
+        _write(self._path, {"goal": self.goal, "ready": self.ready, "working": self._working, "rounds": self.rounds, "past": self.past, "steps": self.steps})
 
     def start(self, goal, steps):
         """A new list, which the owner has not agreed to yet."""
         with self._lock:
-            self.goal, self.ready, self.steps = goal.strip()[:MAX_TEXT], False, []
+            self.goal, self.ready, self.steps, self.past, self.rounds = goal.strip()[:MAX_TEXT], False, [], [], 0
             self._save()
         for text, check in steps:
             self.add(text, check)
 
-    def add(self, text, check=""):
+    def _make_room(self):
+        """The oldest finished step leaves a full list; what it was is remembered."""
+        if len(self.steps) >= MAX_STEPS:
+            old = next((step for step in self.steps if step["state"] in (DONE, FAILED)), None)
+            if old is not None:
+                self.steps.remove(old)
+                self.past = (self.past + [{"text": old["text"][:200], "state": old["state"]}])[-MAX_PAST:]
+
+    def known(self):
+        """[(text, state)] of everything there is or was, oldest first."""
+        with self._lock:
+            return [(step["text"], step["state"]) for step in self.past + self.steps]
+
+    def new_round(self):
+        with self._lock:
+            self.rounds += 1
+            self._save()
+            return self.rounds
+
+    def add(self, text, check="", own=False):
+        """``own``: thought of by the AI."""
         text = " ".join(text.split())[:MAX_TEXT]
         with self._lock:
+            if text:
+                self._make_room()
             if not text or len(self.steps) >= MAX_STEPS:
                 return False
-            self.steps.append({"id": uuid.uuid4().hex, "text": text, "check": " ".join(check.split())[:1000], "state": WAITING, "note": "", "tries": 0})
+            self.steps.append({"id": uuid.uuid4().hex, "text": text, "check": " ".join(check.split())[:1000], "state": WAITING, "note": "", "tries": 0, "own": own})
             self._save()
         return True
 
@@ -197,6 +254,12 @@ def steps_in(text):
         if len(what) > 5:
             found.append((what[:800], check[:500]))
     return found[:8]
+
+
+def is_new(text, known):
+    """Small models like to propose the same again in slightly other words."""
+    short = "".join(text.lower().split())[:300]
+    return all(difflib.SequenceMatcher(None, short, "".join(old.lower().split())[:300], autojunk=False).ratio() < 0.8 for old in known)
 
 
 def verdict(text):
@@ -274,13 +337,15 @@ def scratch(workspace, there, wanted=""):
 class Night:
     """``plan_it`` and ``run`` work on one thread; ``finish`` may be called from any other."""
 
-    def __init__(self, client, workspace, emit, model, num_ctx, think, plan, copy, home, test_command="", start_command="", web=None, free=False):
+    def __init__(self, client, workspace, emit, model, num_ctx, think, plan, copy, home, test_command="", start_command="", web=None, free=False, go_on=False):
         """``think`` is None for a model that cannot think. ``web``: a web.Web when opencode may search the internet.
         ``free``: opencode works without rules.
+        ``go_on``: when the list is done, think of the next steps; may be changed while it works.
         """
         self.client, self.workspace, self.emit, self.model, self.num_ctx, self.think = client, workspace, emit, model, min(num_ctx, opencode.MAX_CONTEXT), think
         self.plan, self.copy, self.home = plan, copy, home
-        self.web, self.free = web, free
+        self.web, self.free, self.go_on = web, free, go_on
+        self._kept = 0          # steps of this run that changed something and stayed
         self._test_given, self._start_given = test_command.strip(), start_command.strip()
         self.test_command, self.start_command = self._test_given, self._start_given
         self.branch, self._off, self._server = "", threading.Event(), None
@@ -420,17 +485,7 @@ class Night:
             facts = ("- Files: %s\n" % ", ".join(code[:40]) if code else "- The folder has no code yet.\n") + self._facts(green, runs)
             question = PLAN.format(goal=goal, facts=facts, installed=FREE if self.free else INSTALLED)
             self.emit("doing", "AI กำลังอ่านโปรเจกต์และแตกงาน...")
-            self.workspace.begin_task()
-            self.plan.working(True)
-            try:
-                _session, text = self._opencode(question, cancel)
-            finally:
-                self._take_back()       # it may only look
-                self.plan.working(False)
-            steps = steps_in(text)
-            if not steps:
-                text = self._say([{"role": "user", "content": question}, {"role": "assistant", "content": text or "..."}, {"role": "user", "content": LIST_NOW}], 1500, cancel)
-                steps = steps_in(text)
+            steps = self._steps_for(question, cancel)
             if not steps:
                 raise Broken("AI แตกงานไม่ได้ ลองบอกให้ชัดขึ้นว่าอยากให้โปรแกรมทำอะไรได้ หรือเพิ่มงานเองทีละข้อ")
             if green is False or runs == CRASH or runs == SILENT and self._never_starts():
@@ -443,6 +498,41 @@ class Night:
             raise Broken(str(error)) from error
         finally:
             self._close()
+
+    def _steps_for(self, question, cancel):
+        """[(step, check)] that opencode writes after it read the project."""
+        self.workspace.begin_task()
+        self.plan.working(True)
+        try:
+            _session, text = self._opencode(question, cancel)
+        finally:
+            self._take_back()       # it may only look
+            self.plan.working(False)
+        steps = steps_in(text)
+        if not steps:
+            steps = steps_in(self._say([{"role": "user", "content": question}, {"role": "assistant", "content": text or "..."}, {"role": "user", "content": LIST_NOW}], 1500, cancel))
+        return steps
+
+    def _think_on(self, cancel):
+        """The list is done: the AI decides what comes next. How many steps were added."""
+        number, known = self.plan.new_round(), self.plan.known()
+        self.emit("round", "คิดงานต่อเอง รอบที่ %d" % number)
+        self.emit("doing", "AI กำลังคิดว่าจะทำอะไรต่อ...")
+        past = "\n".join("- [%s] %s" % ("done" if state == DONE else "could not be done", text[:120]) for text, state in known[-40:])
+        try:
+            steps = self._steps_for(MORE.format(goal=self.plan.goal or NO_GOAL, past=past or "(none)", facts=self._facts(self._green, self._runs), focus=LOOK_FOR[(number - 1) % len(LOOK_FOR)],
+                                                count=MAX_OWN, installed=FREE if self.free else INSTALLED), cancel)
+        except Stumbled as error:
+            self.emit("round_end", "คิดงานต่อไม่สำเร็จ: %s" % error)
+            return 0
+        texts, added = [text for text, _state in known], []
+        for text, check in steps[:MAX_OWN]:
+            if is_new(text, texts) and self.plan.add(text, check, own=True):
+                texts.append(text)
+                added.append(text)
+        self.emit("steps")
+        self.emit("round_end", "AI คิดงานต่อ %d ข้อ:\n%s" % (len(added), "\n".join("- " + text for text in added)) if added else "รอบนี้ AI คิดได้แต่เรื่องที่ทำไปแล้ว จะลองมองเรื่องอื่น")
+        return len(added)
 
     def _never_starts(self):
         """A program with a main() that nobody calls."""
@@ -539,6 +629,7 @@ class Night:
             self.emit("steps")
         self._write("เก็บไว้" if good else "ย้อนกลับ", "%s → %s" % (step["text"][:160], note), paths)
         if good:
+            self._kept += bool(paths)
             try:
                 if self.branch and paths:
                     git.commit(self.workspace, paths + [RECORD], "AI: " + clean(step["text"], self.workspace.root)[:100])
@@ -563,9 +654,9 @@ class Night:
 
     def run(self, cancel):
         """Raises Broken, Cancelled or an unexpected error; files are never left half changed."""
-        if not self.plan.ready or not self.plan.next():
+        if not self.plan.ready or not self.plan.next() and not self.go_on:
             raise Broken("ยังไม่มีงานที่ตกลงกันไว้")
-        delay = 10
+        delay, kept, barren = 10, -1, 0
         try:
             self._prepare(cancel)
             self.emit("notice", "ขั้นที่ผ่านจะบันทึกใน Git branch %s ของเดิมไม่ถูกแตะ" % self.branch if self.branch else
@@ -576,11 +667,21 @@ class Night:
             while not self._off.is_set():
                 step = self.plan.next()
                 if step is None:
-                    break
+                    if not self.go_on:
+                        break
+                    # Since it thought the last time: did anything stay?
+                    barren, kept = barren + 1 if self._kept == kept else 0, self._kept
+                    if barren >= MAX_BARREN:
+                        self.emit("notice", "AI คิดงานต่อเอง %d รอบติดกันแล้วไม่ได้อะไรเพิ่ม จึงหยุด ลองบอกเป้าหมายใหม่ หรือเพิ่มงานเอง" % barren)
+                        break
                 try:
-                    self._serve(step, cancel)
+                    if step is None:
+                        self._think_on(cancel)
+                    else:
+                        self._serve(step, cancel)
                     delay = 10
                 except OllamaError as error:
+                    kept = -1       # a round without Ollama says nothing about the ideas
                     self._close()
                     self.emit("notice", "Ollama มีปัญหา จะลองใหม่ใน %d วินาที: %s" % (delay, error))
                     self._wait(delay, cancel)
@@ -596,9 +697,9 @@ class Night:
                 return
 
     def summary(self):
-        steps = self.plan.shown()
-        count = {state: sum(step["state"] == state for step in steps) for state in (DONE, FAILED, WAITING)}
-        lines = ["สรุป: เสร็จ %d จาก %d ขั้น" % (count[DONE], len(steps)) + (" ไม่สำเร็จ %d" % count[FAILED] if count[FAILED] else "") + (" ยังไม่ได้ทำ %d" % count[WAITING] if count[WAITING] else "")]
+        steps, known = self.plan.shown(), self.plan.known()
+        count = {state: sum(there == state for _text, there in known) for state in (DONE, FAILED, WAITING)}
+        lines = ["สรุป: เสร็จ %d จาก %d ขั้น" % (count[DONE], len(known)) + (" ไม่สำเร็จ %d" % count[FAILED] if count[FAILED] else "") + (" ยังไม่ได้ทำ %d" % count[WAITING] if count[WAITING] else "")]
         marks = {DONE: "✓", FAILED: "✕"}
         lines += ["%s %s%s" % (marks.get(step["state"], "…"), step["text"][:160], " → " + step["note"][:200] if step["note"] else "") for step in steps]
         if self._runs is not None:

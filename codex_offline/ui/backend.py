@@ -91,7 +91,7 @@ class Backend(QObject):
             "web": False, "web_key": bool(settings["web_key"]),
             "opencode": "missing", "opencode_percent": 0, "opencode_note": "",      # missing | loading | ready
             "draw": "missing", "draw_percent": 0, "draw_note": "", "draw_size": "", "can_draw": False,     # as opencode
-            "night": "off", "night_note": "", "goal": "", "steps": [], "test_command": "", "start_command": "", "test_guess": "", "start_guess": "",     # off | planning | on | ending
+            "go_on": settings["go_on"], "night": "off", "night_note": "", "goal": "", "steps": [], "test_command": "", "start_command": "", "test_guess": "", "start_guess": "",     # off | planning | on | ending
             "to_tray": settings["to_tray"], "notify": settings["notify"], "tray": False, "keys": {}, "keys_refused": [],
             "url": settings["url"], "url_note": "", "data_folder": str(self.store.folder),
             "update": "", "update_note": "", "update_auto": settings["update_auto"],     # "" | checking | new | latest | error
@@ -218,12 +218,14 @@ class Backend(QObject):
             value = int(value)
         elif key == "free" and self._state["busy"]:
             return
-        elif key in ("think", "web", "free", "update_auto", "to_tray", "notify"):
+        elif key in ("think", "web", "free", "go_on", "update_auto", "to_tray", "notify"):
             value = bool(value)
         else:
             return
         self.store.set(WEB[self._state["mode"]] if key == "web" else key, value)
         self._update(**{key: value})
+        if key == "go_on" and self._night is not None:
+            self._night.go_on = value
 
     @Slot(str)
     def setOllamaUrl(self, url):
@@ -959,7 +961,7 @@ class Backend(QObject):
 
     def _show_steps(self):
         plan = self._plan if self._state["mode"] != "chat" else None
-        self._update(goal=plan.goal if plan else "", steps=[{key: step[key] for key in ("id", "text", "check", "state", "note")} for step in plan.shown()] if plan else [])
+        self._update(goal=plan.goal if plan else "", steps=[{key: step[key] for key in ("id", "text", "check", "state", "note", "own")} for step in plan.shown()] if plan else [])
 
     def _on_steps(self, _value=None):
         self._show_steps()
@@ -969,7 +971,7 @@ class Backend(QObject):
         return Night(OllamaClient(self.store.settings["url"]), self.workspace, self._post, state["model"], max(state["num_ctx"], LEAST_CONTEXT),
                      state["think"] if self._ability("thinking") else None, self._plan, Copy(self.store.folder, self.workspace.root), self.store.folder / "opencode",
                      state["test_command"], state["start_command"],
-                     self._new_web("\n".join([goal, self._plan.goal] + [step["text"] for step in self._plan.shown()])) if state["web"] else None, state["free"])
+                     self._new_web("\n".join([goal, self._plan.goal] + [step["text"] for step in self._plan.shown()])) if state["web"] else None, state["free"], state["go_on"])
 
     @Slot(str, str)
     def setCommands(self, test, start):
@@ -1027,7 +1029,7 @@ class Backend(QObject):
         """The owner agrees to the list; now it is done."""
         if self._plan is None or not self._may_start():
             return False
-        if self._plan.next() is None:
+        if self._plan.next() is None and not (self._state["go_on"] and self._plan.shown()):
             self._update(night_note="ไม่มีงานที่รอทำ เพิ่มงานหรือแตกงานใหม่ก่อน")
             return False
         self._plan.approve()
@@ -1105,7 +1107,7 @@ class Backend(QObject):
                 keep_awake(False)
             self._night = None
             note = status or ("แตกงานแล้ว ดูรายการ ลบข้อที่ไม่เอา แล้วกดเริ่มทำ" if night == "planning" else
-                              "เสร็จ %d จาก %d ขั้น" % (sum(step["state"] == "done" for step in self._plan.shown()), len(self._plan.shown())))
+                              "เสร็จ %d จาก %d ขั้น" % (sum(there == "done" for _text, there in self._plan.known()), len(self._plan.known())))
             self._update(night="off", night_note=note)
             self._show_steps()
             self.refreshProject()

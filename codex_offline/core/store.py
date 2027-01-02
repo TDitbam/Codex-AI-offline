@@ -8,9 +8,10 @@ from pathlib import Path
 
 # "web" is the search of the chat, "web_code" the one of the two modes for code.
 # "free": the AI of the modes for code works without any rules.
+# "go_on": the mode for 24 hours thinks of more work when its list is done.
 # "model" is for the chat; "model_code" and "model_night" are "" until the user picks one.
 DEFAULTS = {"url": "http://127.0.0.1:11434", "mode": "chat", "model": "", "model_code": "", "model_night": "", "num_ctx": 16384, "think": False,
-            "run_as_admin": False, "tts_off": [], "tts_mic": [], "tests": {}, "starts": {}, "log_off": [], "workspace": "", "web": False, "web_code": True, "free": False, "web_key": "",
+            "run_as_admin": False, "tts_off": [], "tts_mic": [], "tests": {}, "starts": {}, "log_off": [], "workspace": "", "web": False, "web_code": True, "free": False, "go_on": True, "web_key": "",
             "update_auto": False, "update_last": "", "to_tray": True, "notify": True, "keys": {}}
 
 
