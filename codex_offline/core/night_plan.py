@@ -11,6 +11,59 @@ from .store import _read, _write
 WAITING, DOING, DONE, FAILED = "waiting", "doing", "done", "failed"
 MAX_STEPS, MAX_TEXT, MAX_DIFF = 40, 4000, 14000
 MAX_PAST = 300          # finished steps that are remembered, so that it does not think of them again
+
+
+def _check_path_permission(path):
+    """Check if we have read/write permission for a file path.
+    
+    Creates parent directories if they don't exist and checks if the user has
+    permission to read/write the file. If no file exists or no permission,
+    returns None without errors.
+    
+    Args:
+        path: Path string to check
+        
+    Returns:
+        True if permission verified and path is valid, False otherwise
+    """
+    try:
+        from pathlib import Path
+        # Convert to Path object for easier handling
+        p = Path(path)
+        
+        # Get parent directory
+        parent_dir = p.parent
+        
+        # Create directories if they don't exist
+        if not parent_dir.exists():
+            parent_dir.mkdir(parents=True, exist_ok=True)
+        
+        # Check if we can read the file (file may not exist yet)
+        try:
+            if p.exists():
+                with open(p, 'r', encoding='utf-8') as f:
+                    # Try to read just one character to check permission
+                    _ = f.read(1)
+        except PermissionError:
+            return False
+        except OSError:
+            # File doesn't exist or other OS error
+            pass
+        
+        # Check if we can write to the file (or create it if not exists)
+        try:
+            with open(p, 'w', encoding='utf-8') as f:
+                f.write('test')  # Try to write something
+        except PermissionError:
+            return False
+        except OSError:
+            # File doesn't exist, which is okay - we can create it
+            pass
+        
+        return True
+    
+    except Exception:
+        return False
 # A small critic overlooks things, so this is also looked for in the words. What the owner adds is never looked at.
 _HARMFUL = (
     ("ซ่อนข้อมูลจากผู้ใช้", re.compile(r"(?:ซ่อน|แอบ|ปกปิด|ไม่แสดง|ไม่ให้เห็น|\bhid(?:e|den|ing)\b|\bsecretly\b|\bconceal).{0,60}(?:\blogs?\b|บันทึก|registry|รีจิสทรี|\burls?\b|ที่อยู่|process|โปรเซส|เซิร์ฟเวอร์|server|ผู้ใช้|\buser\b)", re.I)),
