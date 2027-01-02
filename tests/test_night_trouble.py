@@ -106,11 +106,56 @@ class WithGit(NightBase):
         self.go(self.write("more.py", "y = 2\n"))
         self.assertEqual((self.app(), self.git("status", "--porcelain")), (TWO, ""))
 
-    def test_work_of_the_owner_is_not_mixed_in(self):
+    def test_work_of_the_owner_is_put_away_first(self):
         (self.root / "app.py").write_bytes(TWO.encode())
-        with self.assertRaisesRegex(night.Broken, "commit"):
+        (self.root / "ใหม่ ๆ.txt").write_text("x", encoding="utf-8")
+        self.go(self.write("more.py", "y = 2\n"), jobs=["ก"])
+        self.assertIn("commit งานที่ค้างให้แล้ว 2 ไฟล์", self.notices())
+        self.assertEqual(self.git("show", "main:app.py"), TWO.strip())       # on the branch of the owner
+        self.assertIn("ใหม่ ๆ.txt", self.git("-c", "core.quotepath=false", "ls-tree", "--name-only", "main"))
+        self.assertNotIn("more.py", self.git("ls-tree", "--name-only", "main"))
+        self.assertIn("more.py", self.git("ls-tree", "--name-only", "HEAD"))
+
+    def test_secrets_are_not_committed(self):
+        (self.root / ".env").write_text("KEY=1")
+        with self.assertRaisesRegex(night.Broken, r"\.env"):
             self.go(jobs=["ก"])
-        self.assertEqual(self.app(), TWO)
+        self.assertEqual(self.git("log", "--oneline").count("\n"), 0)
+        (self.root / ".gitignore").write_text(".env\n")
+        self.go(self.write("more.py", "y = 2\n"), jobs=["ก"])
+        self.assertNotIn(".env", self.git("ls-tree", "-r", "--name-only", "HEAD").split())
+        for name, secret in (("a/.env.local", True), (".env.example", False), ("server.pem", True), ("keyboard.py", False), ("config/secrets.yml", True)):
+            self.assertEqual(bool(git.SECRET.search(name)), secret, name)
+
+    def test_push_only_when_wanted_and_never_what_the_ai_did(self):
+        there = self.home / "there.git"
+        subprocess.run([git.find_git(), "init", "-q", "--bare", str(there)], check=True)
+        self.git("remote", "add", "origin", str(there))
+        self.git("push", "-q", "-u", "origin", "main")
+        before = self.git("rev-parse", "origin/main")
+        (self.root / "app.py").write_bytes(TWO.encode())
+        self.plan.start("x", [("ก", "")])
+        self.plan.approve()
+        self.steps = [self.write("more.py", "y = 2\n")]
+        self.worker().run(self.cancel)
+        self.assertEqual(self.git("ls-remote", "origin", "main").split()[0], before)      # off
+        self.git("switch", "-q", "main")
+        self.plan.start("x", [("ข", "")])
+        self.plan.approve()
+        self.steps, worker = [self.write("other.py", "y = 2\n")], self.worker()
+        worker.push_first = True
+        worker.run(self.cancel)
+        self.assertEqual(self.git("ls-remote", "origin", "main").split()[0], self.git("rev-parse", "main"))
+        self.assertEqual(len(self.git("ls-remote", "--heads", "origin").splitlines()), 1)
+        self.git("switch", "-q", "main")
+        self.git("remote", "set-url", "origin", str(self.home / "gone.git"))
+        self.plan.start("x", [("ค", "")])
+        self.plan.approve()
+        self.steps, worker = [self.write("third.py", "y = 2\n")], self.worker()
+        worker.push_first = True
+        worker.run(self.cancel)
+        self.assertEqual(self.states(), [night.DONE])       # no internet does not stop the night
+        self.assertIn("push ไม่ได้", self.notices())
 
 
 class Starting(unittest.TestCase):

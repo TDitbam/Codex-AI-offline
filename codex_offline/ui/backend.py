@@ -92,7 +92,7 @@ class Backend(QObject):
             "web": False, "web_key": bool(settings["web_key"]),
             "opencode": "missing", "opencode_percent": 0, "opencode_note": "",      # missing | loading | ready
             "draw": "missing", "draw_percent": 0, "draw_note": "", "draw_size": "", "can_draw": False,     # as opencode
-            "go_on": settings["go_on"], "night": "off", "night_note": "", "goal": "", "steps": [], "test_command": "", "start_command": "", "test_guess": "", "start_guess": "",     # off | planning | on | ending
+            "go_on": settings["go_on"], "push_first": settings["push_first"], "night": "off", "night_note": "", "goal": "", "steps": [], "test_command": "", "start_command": "", "test_guess": "", "start_guess": "",     # off | planning | on | ending
             "to_tray": settings["to_tray"], "notify": settings["notify"], "tray": False, "keys": {}, "keys_refused": [],
             "url": settings["url"], "url_note": "", "data_folder": str(self.store.folder),
             "update": "", "update_note": "", "update_auto": settings["update_auto"],     # "" | checking | new | latest | error
@@ -226,7 +226,7 @@ class Backend(QObject):
             value = int(value)
         elif key == "free" and self._state["busy"]:
             return
-        elif key in ("think", "web", "free", "go_on", "update_auto", "to_tray", "notify"):
+        elif key in ("think", "web", "free", "go_on", "push_first", "update_auto", "to_tray", "notify"):
             value = bool(value)
         else:
             return
@@ -1022,7 +1022,7 @@ class Backend(QObject):
                      state["think"] if self._ability("thinking") else None, self._plan, Copy(self.store.folder, self.workspace.root), self.store.folder / "opencode",
                      state["test_command"], state["start_command"],
                      self._new_web("\n".join([goal, self._plan.goal] + [step["text"] for step in self._plan.shown()])) if state["web"] else None, state["free"], state["go_on"],
-                     state["helper"], state["think"] if any(model["name"] == state["helper"] and model["thinking"] for model in self._models) else None)
+                     state["helper"], state["think"] if any(model["name"] == state["helper"] and model["thinking"] for model in self._models) else None, state["push_first"])
 
     @Slot(str, str)
     def setCommands(self, test, start):

@@ -394,17 +394,18 @@ def scratch(workspace, there, wanted=""):
 class Night:
     """``plan_it`` and ``run`` work on one thread; ``finish`` may be called from any other."""
 
-    def __init__(self, client, workspace, emit, model, num_ctx, think, plan, copy, home, test_command="", start_command="", web=None, free=False, go_on=False, helper="", helper_think=None):
+    def __init__(self, client, workspace, emit, model, num_ctx, think, plan, copy, home, test_command="", start_command="", web=None, free=False, go_on=False, helper="", helper_think=None, push_first=False):
         """``think`` is None for a model that cannot think. ``web``: a web.Web when opencode may search the internet.
         ``free``: opencode works without rules.
         ``go_on``: when the list is done, think of the next steps; may be changed while it works.
         ``helper``: a larger model for what this one cannot do, "" for none; ``helper_think`` is its ``think``.
+        ``push_first``: send the open work of the owner to GitHub before the AI starts.
         """
         self.client, self.workspace, self.emit, self.model, self.num_ctx, self.think = client, workspace, emit, model, min(num_ctx, opencode.MAX_CONTEXT), think
         self.plan, self.copy, self.home = plan, copy, home
         self.web, self.free, self.go_on = web, free, go_on
         self.helper, self.helper_think = helper if helper != model else "", helper_think
-        self._helping, self._helper_trouble = False, 0
+        self._helping, self._helper_trouble, self.push_first = False, 0, push_first
         self._strikes, self._strike_step, self._nothing = 0, "", 0     # _nothing: rounds of thinking without a new step
         self._did = []          # what opencode did in the running step
         self._kept = 0          # steps of this run that changed something and stayed
@@ -559,6 +560,12 @@ class Night:
                           if paths else "ครั้งก่อนหยุดกลางงาน แต่ไม่มีไฟล์ไหนค้าง")
                 self.emit("opencode_changed", paths)
                 self.plan.working(False)
+            kept = git.put_away(self.workspace)
+            if kept:
+                self.emit("notice", "commit งานที่ค้างให้แล้ว %d ไฟล์: %s" % (len(kept), ", ".join(kept[:8]) + (" ..." if len(kept) > 8 else "")))
+            if self.push_first and git.find_git() and not git.current_branch(self.workspace).startswith("ai-loop-"):
+                problem = git.push(self.workspace)
+                self.emit("notice", "push ขึ้น GitHub แล้ว" if not problem else "push ไม่ได้ แต่ทำงานต่อได้: " + problem)
             self.branch = git.start_branch(self.workspace)
             self.copy.save(self.workspace, self.branch, cancel)
         except ToolError as error:

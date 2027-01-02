@@ -345,6 +345,16 @@ class Window(unittest.TestCase):
             for path in self.project.glob("made*.py"):
                 path.unlink()
 
+    def test_push_switch(self):
+        self.mode("night")
+        self.assertFalse(self.item("pushSwitch").property("checked"))
+        self.item("pushSwitch").setProperty("checked", True)
+        self.item("pushSwitch").toggled.emit()
+        try:
+            self.assertTrue(self.backend._worker_for_the_night().push_first)
+        finally:
+            self.backend.setSetting("push_first", False)
+
     def test_helper_model(self):
         self.mode("night")
         self.assertEqual(self.backend.state["helper"], "")      # the usual one is not on this PC

@@ -83,7 +83,7 @@
 - ถ้าไม่มีตัวช่วย: ไม่ผ่านส่งกลับไปแก้ไม่เกิน 3 รอบ ยังไม่ผ่านย้อนทั้งขั้น ลองใหม่อีกครั้ง แล้วข้าม ถ้ามีตัวช่วย ดู "ใครทำอะไร"
 - Ollama ล่มจะรอแล้วลองใหม่ ไม่นับเป็นความผิดของขั้นนั้น
 - ไฟล์ทดลองที่ไม่มีใครใช้ถูกลบก่อนจบขั้น
-- ใช้ Git: งานอยู่ใน branch `ai-loop-...` ขั้นละ commit ไม่ push ต้อง commit งานของตัวเองก่อนเริ่ม ไม่ใช้ Git: แก้ในไฟล์เลย
+- ใช้ Git: งานอยู่ใน branch `ai-loop-...` ขั้นละ commit งานของ AI ไม่ถูก push งานของเจ้าของที่ค้างอยู่โปรแกรม commit ให้เองก่อนเริ่ม (หลัง 0.12.0) ยกเว้นไฟล์ที่น่าจะมีรหัส เช่น `.env` ซึ่งจะหยุดและบอกชื่อไฟล์ มีสวิตช์ push งานของเจ้าของขึ้น GitHub ก่อนเริ่ม (`push_first` ปิดไว้ตั้งแต่แรก) ไม่ใช้ Git: แก้ในไฟล์เลย
 - ขั้นที่ผ่านเก็บสำเนาที่ `%APPDATA%\Codex-AI-offline\copies` ถ้าโปรแกรมหรือเครื่องดับกลางขั้น กดเริ่มใหม่จะย้อนไปที่สำเนา ของที่ค้างย้ายไปเก็บข้างกัน
 - **หยุดหลังขั้นนี้** ทำขั้นที่ค้างให้จบก่อน **หยุดทันที** ย้อนขั้นที่ค้าง
 - ผลทุกขั้นอยู่ที่ `ai-log/LOOP.md`
@@ -147,7 +147,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 |---|---|
 | ติดต่อ Ollama ไม่ได้ | กด **เปิด Ollama** ที่แถบบน หรือ **เช็กอีกครั้ง** ในหน้าตั้งค่า |
 | ไม่มีโมเดลให้เลือก | ยังไม่ได้โหลด หรือโมเดลใช้เครื่องมือไม่ได้ (โหมดเขียนโค้ด) โมเดล cloud ถูกซ่อน |
-| เริ่มโหมด 24 ชม. ไม่ได้ | มีงานใน Git ที่ยังไม่ commit หรือมีไฟล์เปิดแก้ค้าง ข้อความสีส้มบอกสาเหตุ |
+| เริ่มโหมด 24 ชม. ไม่ได้ | มีไฟล์ที่อาจมีรหัสยังไม่ได้ commit, Git กำลังรวมงานค้าง หรือมีไฟล์เปิดแก้ค้าง ข้อความสีส้มบอกสาเหตุ |
 | บอกว่าโปรแกรมพังทั้งที่ปกติ | ใส่คำสั่งในช่อง "เปิดโปรแกรมด้วย" |
 | ย้อนไฟล์ไม่ได้ | ไฟล์ถูกแก้หลังจาก AI แก้ โปรแกรมจึงไม่ทับ |
 | ขึ้น `Permission denied: shell` | โปรแกรมห้ามคำสั่งนั้น กดที่แถวเพื่อดู AI มักไปต่อเองได้ ถ้าต้องใช้คำสั่งนั้นจริง เปิดไม่จำกัด AI หลังสำรองไฟล์สำคัญ |
@@ -211,6 +211,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `web_code` | `true` |
 | `free` | `false` |
 | `go_on` | `true` |
+| `push_first` | `false` |
 | `web_key` | `""` |
 | `update_auto` | `false` |
 | `update_last` | `""` |
@@ -240,7 +241,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `codex_offline/core/copies.py` | The last good state of a project, kept outside of it, so that half finished work can be taken back. | Copy |
 | `codex_offline/core/download.py` | Downloads one large file, only when the user pressed a button. Fixed address, checked with SHA-256. | program_folder, fetch |
 | `codex_offline/core/elevation.py` | Running the app with administrator rights. Windows asks the user (UAC), not us. | is_admin, command, start_as_admin |
-| `codex_offline/core/git.py` | Git for the project: a branch of its own for what the AI does alone. | find_git, environment, start_branch, current_branch, commit |
+| `codex_offline/core/git.py` | Git for the project: a branch of its own for what the AI does alone. | find_git, environment, put_away, push, start_branch, current_branch, commit |
 | `codex_offline/core/hotkeys.py` | Keyboard keys that work in every program (RegisterHotKey). From Streamer Suite. | tidy, problem, codes, key_name, HotkeyListener |
 | `codex_offline/core/images.py` | Making pictures on this PC with stable-diffusion.cpp and the Z-Image-Turbo model. | engine_folder, engine, missing, ready, need, download, draw, new_name |
 | `codex_offline/core/night.py` | The mode for 24 hours: the owner says what they want, agrees to a list of steps, and opencode does one after the other. | Broken, Stumbled, Stuck, Plan, steps_in, is_new, chosen, verdict, try_start, weakened, scratch, Night, keep_awake |
