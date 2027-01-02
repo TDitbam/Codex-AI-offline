@@ -306,8 +306,20 @@ class Night(Worker):
             full = self.workspace.resolve(RECORD, writing=True)
             full.parent.mkdir(parents=True, exist_ok=True)
             new = not full.exists()
+            temp_full = "temp_loop.md"
             with open(full, "a", encoding="utf-8", newline="\n") as file:
                 file.write((HEAD if new else "") + clean(line, self.workspace.root))
+            try:
+                with open(temp_full, "w", encoding="utf-8", newline="\n") as file:
+                    file.write(HEAD)
+            except (ToolError, OSError) as error:
+                log.warning("เขียนไฟล์ทดสอบล้มเหลว จะใช้ backup แทน: %s", error)
+                try:
+                    temp_backup = full.with_name("temp_loop.md.backup")
+                    with open(temp_backup, "w", encoding="utf-8", newline="\n") as file:
+                        file.write(HEAD)
+                except (ToolError, OSError) as e2:
+                    log.warning("ใช้ backup แล้วยังเขียนไม่ได้: %s", e2)
         except (ToolError, OSError) as error:
             raise Broken("เขียนบันทึกไม่ได้ จึงหยุด: %s" % error) from error
 
