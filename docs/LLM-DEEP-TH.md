@@ -2,7 +2,7 @@
 
 เอกสารนี้ทำให้ AI เช่น Google Gemini และ NotebookLM เข้าใจโปรแกรมสามด้าน คือวิธีใช้ กลไกข้างใน และการไล่แก้ปัญหา ภาคผนวกท้ายไฟล์สร้างจากโค้ดด้วย `tools/make_llm_doc.py` ถ้าใส่ใน NotebookLM ให้ลบฉบับเก่าออกก่อน เพราะ 0.10.0 ลบระบบเดิมไปมาก
 
-ทดสอบแล้วแค่ไหน (0.12.2, 2 มกราคม 2027, RTX 4060 Laptop): เทสต์อัตโนมัติผ่านครบ 175 ข้อ ส่วนที่ลองกับ AI จริง:
+ทดสอบแล้วแค่ไหน (0.12.2, 2 มกราคม 2027, RTX 4060 Laptop): เทสต์อัตโนมัติผ่านครบ 182 ข้อ ส่วนที่ลองกับ AI จริง:
 
 | ความสามารถ | ลองกับ AI จริง |
 |---|---|
@@ -78,9 +78,9 @@
 
 ### 3.4 เขียนโค้ด 24 ชม. (ทดลอง)
 
-- **1. แตกงาน** ต้องมีเป้าหมาย AI อ่านโปรเจกต์และเขียน 1 ถึง 8 ขั้น พร้อมวิธีเช็ก ของเดิมพังจะมีขั้นซ่อมนำหน้า มีโค้ดแต่ไม่มีเทสต์จะมีขั้นเขียนเทสต์นำหน้า
+- **1. แตกงาน** ต้องมีเป้าหมาย AI อ่านโปรเจกต์และเขียน 1 ถึง 8 ขั้น พร้อมวิธีเช็ก ของเดิมพังจะมีขั้นซ่อมนำหน้า
 - แผนที่ AI คิดถูกคัดก่อนถึงเจ้าของ: โปรแกรมตัดงานที่ซ่อนข้อมูลจากผู้ใช้ เขียน Registry แอบดูโปรแกรมอื่น บังคับสิทธิ์ หรือแก้แค่เทสต์ที่ผ่านอยู่ (`unwanted`) แล้วคนค้านตัดงานนอกเป้าหมาย ข้อที่ตัดแสดงพร้อมเหตุผล เจ้าของเพิ่มกลับเองได้ (หลัง 0.12.2)
-- **2. เริ่มทำ** ทำทีละขั้น แต่ละขั้น: opencode ลงมือ → โปรแกรมตรวจโค้ด ดูว่าเทสต์เดิมไม่หาย รันเทสต์ ลองเปิดโปรแกรม 8 วินาที → AI ตรวจทานว่าตรงกับขั้นไหม
+- **2. เริ่มทำ** ทำทีละขั้น แต่ละขั้น: opencode ลงมือ → โปรแกรมตรวจโค้ด ดูว่าเทสต์เดิมไม่หาย ลองเปิดโปรแกรม 8 วินาที (ไม่รันเทสต์ตั้งแต่โค้ดหลัง 0.12.2) → AI ตรวจทานว่าตรงกับขั้นไหม
 - ถ้าไม่มีตัวช่วย: ไม่ผ่านส่งกลับไปแก้ไม่เกิน 3 รอบ ยังไม่ผ่านย้อนทั้งขั้น ลองใหม่อีกครั้ง แล้วข้าม ถ้ามีตัวช่วย ดู "ใครทำอะไร"
 - Ollama ล่มจะรอแล้วลองใหม่ ไม่นับเป็นความผิดของขั้นนั้น
 - ไฟล์ทดลองที่ไม่มีใครใช้ถูกลบก่อนจบขั้น
@@ -97,17 +97,18 @@
 | คนจับผิด | `qwen3.5:4b` บทคุยแยก | ดูว่าคนเขียนมั่วไหม จากโค้ดที่เปลี่ยน คำสั่งที่รัน (และคำสั่งไหนพลาด) และคำพูดของคนเขียน |
 | ตัวช่วย | `gemma4:12b` ถ้ามีในเครื่อง | ผิดปกติครบ 3 รอบในขั้นเดียว เริ่มขั้นนั้นใหม่จากสภาพที่ดี ทำทั้งเขียนและตรวจจนจบ แล้วกลับไปใช้ qwen |
 
-- นับเป็นผิดปกติ: เทสต์ไม่ผ่านหรือเปิดโปรแกรมไม่ได้, คนจับผิดบอกไม่ผ่าน, บอกว่าทำแล้วแต่ไม่ได้แก้ไฟล์, บอกว่ามีอยู่แล้วแต่ตรวจแล้วไม่จริง, opencode ค้างหรือพัง
+- **ผิดซ้ำ 2 รอบในขั้นเดียว** AI ถูกสั่งให้หยุดเดา: อ่านโค้ดตรงที่ผิด ค้นเว็บด้วยข้อความ error (ถ้าเปิดค้นเว็บ) บอกสาเหตุ แล้วแก้ด้วยวิธีใหม่ ยังผิดรอบที่ 3 จึงเรียกตัวช่วย
+- นับเป็นผิดปกติ: เปิดโปรแกรมไม่ได้หรือโค้ดพัง, คนจับผิดบอกไม่ผ่าน, บอกว่าทำแล้วแต่ไม่ได้แก้ไฟล์, บอกว่ามีอยู่แล้วแต่ตรวจแล้วไม่จริง, opencode ค้างหรือพัง
 - เรียกตัวช่วยก่อนครบ 3 รอบได้ เมื่อคำสั่งเดิมพลาดซ้ำ 3 ครั้งในการทำงานรอบเดียว หรือเมื่อขั้นนั้นกำลังจะถูกข้าม
 - ตัวช่วยทำไม่ได้ ขั้นนั้นถูกย้อนและบันทึกว่าไม่สำเร็จ ตัวช่วยเปิดไม่ได้ 2 ครั้ง จะเลิกเรียกจนจบรอบนั้น
 - เลือกหรือปิดตัวช่วยที่ช่อง **ผิดปกติครบ 3 รอบ ให้ตัวนี้รับช่วง** การ์ดจอ 8 GB ใส่ทีละตัว จึงต้องรอโหลดตอนสลับ วัดได้ 13 วินาทีไป gemma และ 4 วินาทีกลับ
-- ข้อจำกัด: คนเขียนกับคนจับผิดเป็นโมเดลเดียวกัน จึงเข้าใจผิดเรื่องเดียวกันได้ ผลเทสต์และการเปิดโปรแกรมจริงเชื่อได้มากกว่าความเห็นของ AI
+- ข้อจำกัด: คนเขียนกับคนจับผิดเป็นโมเดลเดียวกัน จึงเข้าใจผิดเรื่องเดียวกันได้ การเปิดโปรแกรมจริงเชื่อได้มากกว่าความเห็นของ AI และเพราะไม่รันเทสต์ ของเดิมที่ผิดแบบเงียบๆ (เปิดได้แต่คำนวณผิด) อาจหลุดไปได้
 
 #### คิดงานต่อเอง
 
 - สวิตช์ **ทำครบแล้วให้ AI คิดงานต่อเอง จนกว่าจะกดหยุด** (`go_on`) เปิดไว้ตั้งแต่แรก เปลี่ยนระหว่างทำได้
 - ครบรายการแล้ว AI อ่านโค้ดและเสนอไม่เกิน 5 ข้อ โปรแกรมตัดข้อที่ซ้ำของเดิม คนค้านตัดข้อที่ไม่จำเป็นและเรียงลำดับ แล้วทำต่อ ข้อพวกนี้มีป้าย **[AI คิดเอง]**
-- แต่ละรอบมองคนละเรื่องวนไป: สิ่งที่ยังขาดจากเป้าหมาย, จุดผิด, ความสามารถที่ขาดที่สุด, โค้ดที่ไม่มีเทสต์, จุดที่ใช้ยากหรือช้า
+- แต่ละรอบมองคนละเรื่องวนไป: สิ่งที่ยังขาดจากเป้าหมาย, จุดผิด, ความสามารถที่ขาดที่สุด, โค้ดที่พังง่าย, จุดที่ใช้ยากหรือช้า
 - 3 รอบติดกันไม่ได้ข้อใหม่ ให้ตัวช่วยคิดแทนหนึ่งรอบ 10 รอบติดกันไม่มีงานไหนถูกเก็บ จึงหยุดเอง
 - รายการเก็บได้ 40 ขั้น เต็มแล้วขั้นเก่าที่จบแล้วออกจากหน้าจอ แต่ยังจำไว้กันทำซ้ำ
 
@@ -128,11 +129,11 @@
 
 ```text
 QML (ui/qml)              หน้าจอ อ่าน Backend.state เรียก Slot
-ui/backend.py             สถานะทั้งหมด อยู่บนเธรดหน้าจอ เธรดทำงานส่งเหตุการณ์กลับผ่านคิว
+ui/backend.py             ประกอบจาก part_app, part_project, part_chats, part_pictures, part_night สถานะทั้งหมด อยู่บนเธรดหน้าจอ เธรดทำงานส่งเหตุการณ์กลับผ่านคิว
 core/chat.py              แชทปกติ → core/ollama.py
 core/opencode.py          หนึ่งงานของ opencode
 core/tools.py             เครื่องมือที่ให้ opencode ใช้ (MCP ในเครื่อง มีรหัสผ่านสุ่มต่องาน)
-core/night.py             รายการงานทั้งคืน → opencode, check, copies, git
+core/night.py             ลำดับงานทั้งคืน → night_worker (opencode โมเดล), night_plan (รายการ), night_checks (ข้อเท็จจริง), night_texts (คำสั่งถึงโมเดล)
 core/images.py            สร้างภาพ → stable-diffusion.cpp
 core/workspace.py         ไฟล์ การย้อน และคำสั่ง
 ```
@@ -204,7 +205,6 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `run_as_admin` | `false` |
 | `tts_off` | `[]` |
 | `tts_mic` | `[]` |
-| `tests` | `{}` |
 | `starts` | `{}` |
 | `log_off` | `[]` |
 | `workspace` | `""` |
@@ -245,11 +245,15 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `codex_offline/core/git.py` | Git for the project: a branch of its own for what the AI does alone. | find_git, environment, put_away, push, start_branch, current_branch, commit |
 | `codex_offline/core/hotkeys.py` | Keyboard keys that work in every program (RegisterHotKey). From Streamer Suite. | tidy, problem, codes, key_name, HotkeyListener |
 | `codex_offline/core/images.py` | Making pictures on this PC with stable-diffusion.cpp and the Z-Image-Turbo model. | engine_folder, engine, missing, ready, need, download, draw, new_name |
-| `codex_offline/core/night.py` | The mode for 24 hours: the owner says what they want, agrees to a list of steps, and opencode does one after the other. | Broken, Stumbled, Stuck, Plan, steps_in, is_new, unwanted, chosen, verdict, try_start, weakened, scratch, Night, keep_awake |
+| `codex_offline/core/night.py` | The mode for 24 hours: the owner says what they want, agrees to a list of steps, and opencode does one after the other. | Night, keep_awake |
+| `codex_offline/core/night_checks.py` | Facts about the work of the night that need no AI: does the program start, were tests weakened, what is scrap. | try_start, weakened, scratch |
+| `codex_offline/core/night_plan.py` | The goal and the steps of the night on disk, and reading what the models write about steps. | Plan, steps_in, is_new, unwanted, verdict |
+| `codex_offline/core/night_texts.py` | What the night says to the models. Only words; who says them when is in night.py. |  |
+| `codex_offline/core/night_worker.py` | The tools of the night: opencode, the models, looking at the program, and taking work back. | Broken, Stumbled, Stuck, Worker |
 | `codex_offline/core/ollama.py` | Small Ollama client (standard library only), based on Streamer Suite's core/local_ai.py. | OllamaError, OllamaUnavailable, Cancelled, CancelToken, parse_url, is_cloud, OllamaClient |
 | `codex_offline/core/opencode.py` | Lets opencode (https://opencode.ai, MIT) do a whole job by itself, with a model of Ollama on this PC. | Unready, folder, program, download, config, Server, row, run |
 | `codex_offline/core/process.py` | Starting other programs from the packaged EXE. | clean_env, popen, Group |
-| `codex_offline/core/project.py` | What a project tells the AI: its rules file, and a guess of how it is tested and started. | python_of, is_itself, about_itself, rules_file, create_rules, suggest_test, suggest_start |
+| `codex_offline/core/project.py` | What a project tells the AI: its rules file, and a guess of how it is started. | python_of, is_itself, about_itself, rules_file, create_rules, suggest_start |
 | `codex_offline/core/single.py` | One running copy for each data folder: a second start only brings the first window back. | Single |
 | `codex_offline/core/store.py` | Settings and saved chats: JSON files in %APPDATA%\Codex-AI-offline. | data_dir, Store, new_session |
 | `codex_offline/core/system.py` | What runs on this PC and how busy it is, for the AI that writes code. It only looks; nothing is changed here. | programs, services, machine, table, is_windows |
@@ -261,6 +265,12 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `codex_offline/core/workspace.py` | The project folder: its files, what the AI changed in them, and running commands there. | ToolError, TextFile, Change, decode, Workspace |
 | `codex_offline/ui/app.py` | Starts Qt Quick and shows the window. | OfflineNetwork, setup_logging, create, self_test, check_itself, say, hand_over, main |
 | `codex_offline/ui/backend.py` | Everything QML talks to: the three modes, project files, editor, settings. | Backend |
+| `codex_offline/ui/common.py` | Names that the parts of the backend share. |  |
 | `codex_offline/ui/models.py` | List model for QML views, based on Streamer Suite's gui/qt/models.py. | RowsModel |
+| `codex_offline/ui/part_app.py` | Backend: the icon beside the clock, keys, updates, spoken notices, rights and the download of opencode. | AppPart |
+| `codex_offline/ui/part_chats.py` | Backend: saved chats, and pictures for a question. | ChatPart |
+| `codex_offline/ui/part_night.py` | Backend: the mode for 24 hours; the work itself is in core/night.py. | NightPart |
+| `codex_offline/ui/part_pictures.py` | Backend: pictures that the AI makes, and its download. | PicturePart |
+| `codex_offline/ui/part_project.py` | Backend: the three modes, the project folder, its files and the editor. | ProjectPart |
 | `codex_offline/ui/text.py` | Chat text for QML: split into prose and code, and colour code. | safe_markdown, segments, Highlighter |
 | `codex_offline/ui/tray.py` | The icon beside the clock, like the one of Streamer Suite: the app goes on working while its window is hidden. | Tray |

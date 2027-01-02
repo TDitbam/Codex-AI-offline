@@ -1,4 +1,4 @@
-"""What a project tells the AI: its rules file, and a guess of how it is tested and started."""
+"""What a project tells the AI: its rules file, and a guess of how it is started."""
 import json
 
 RULES_FILES = ("CODEX.md", "AGENTS.md", "CLAUDE.md")  # the first one found is used
@@ -57,28 +57,6 @@ def create_rules(workspace):
         with open(workspace.resolve(name, writing=True), "x", encoding="utf-8", newline="\n") as file:
             file.write(TEMPLATE)
     return name
-
-
-def suggest_test(workspace):
-    """The command, or ""."""
-    root = workspace.root
-    try:
-        if (root / "run_tests.ps1").is_file():
-            return "powershell -NoProfile -ExecutionPolicy Bypass -File run_tests.ps1"
-        if (root / "package.json").is_file():
-            if "test" in json.loads((root / "package.json").read_text(encoding="utf-8")).get("scripts", {}):
-                return "npm test"
-        if (root / "Cargo.toml").is_file():
-            return "cargo test"
-        if (root / "go.mod").is_file():
-            return "go test ./..."
-        if any((root / "tests").glob("test_*.py")):
-            return python_of(root) + (" -m unittest discover -s tests -t ." if (root / "tests" / "__init__.py").is_file() else " -m unittest discover -s tests")
-        if any(root.glob("test_*.py")):
-            return python_of(root) + " -m unittest"
-    except (OSError, ValueError, AttributeError, TypeError):
-        pass
-    return ""
 
 
 def suggest_start(workspace):

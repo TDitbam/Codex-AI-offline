@@ -6,7 +6,7 @@ from PySide6.QtGui import QGuiApplication
 
 from ..core import worklog
 from ..core.night import Plan
-from ..core.project import create_rules, rules_file, suggest_start, suggest_test
+from ..core.project import create_rules, rules_file, suggest_start
 from ..core.workspace import ToolError, Workspace
 from .common import MODES, WEB
 from .text import Highlighter
@@ -73,13 +73,12 @@ class ProjectPart:
     def refreshProject(self):
         """Rules file, log and commands of this project."""
         if self._state["mode"] == "chat" or self.workspace is None:
-            self._update(rules="", log_on=False, log_file="", test_command="", start_command="", test_guess="", start_guess="")
+            self._update(rules="", log_on=False, log_file="", start_command="", start_guess="")
             return
         root, settings = str(self.workspace.root), self.store.settings
-        tests = settings["tests"].get(root)
         self._update(rules=rules_file(self.workspace), log_on=root not in settings["log_off"], log_file=worklog.newest(self.workspace),
-                     test_command=str((tests if isinstance(tests, dict) else {}).get("command") or ""), start_command=str(settings["starts"].get(root) or ""),
-                     test_guess=suggest_test(self.workspace), start_guess=suggest_start(self.workspace))
+                     start_command=str(settings["starts"].get(root) or ""),
+                     start_guess=suggest_start(self.workspace))
 
     @Slot(bool)
     def setLog(self, on):

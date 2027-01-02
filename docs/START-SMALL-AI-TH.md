@@ -69,16 +69,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build_release.ps1
 
 | เรื่อง | โค้ด | เทสต์ |
 |---|---|---|
-| โหมด 24 ชม. คิดงานต่อ gemma รับช่วง | `codex_offline/core/night.py` | `test_night`, `test_night_trouble` |
+| โหมด 24 ชม. ลำดับงาน | `codex_offline/core/night.py` | `test_night`, `test_night_trouble` |
+| โหมด 24 ชม. เรียก opencode, gemma รับช่วง, หยุดเดา | `codex_offline/core/night_worker.py` | `test_night`, `test_night_helper` |
+| คำสั่งที่ส่งให้โมเดล | `codex_offline/core/night_texts.py` | `test_night` |
+| รายการงาน ตัวคัดแผน | `codex_offline/core/night_plan.py` | `test_night` |
 | สั่ง opencode, คำสั่งที่ห้าม, ไม่จำกัด AI | `codex_offline/core/opencode.py` | `test_opencode` |
 | ลบไฟล์ ปิดโปรแกรม | `codex_offline/core/tools.py`, `process.py` | `test_tools` |
 | ดูเครื่อง โปรแกรมค้าง | `codex_offline/core/system.py` | `test_system` |
 | แชท สร้างภาพ | `codex_offline/core/chat.py`, `images.py` | `test_chat`, `test_images` |
 | ค้นเว็บ | `codex_offline/core/web.py` | `test_web` |
-| ตัวกลางกับหน้าจอ | `codex_offline/ui/backend.py` | `test_ui` |
+| ตัวกลางกับหน้าจอ | `codex_offline/ui/backend.py`, `part_app.py`, `part_project.py`, `part_chats.py`, `part_pictures.py`, `part_night.py` | `test_ui` |
 | หน้าจอ คลิกขวา ปุ่มลบแชท | `codex_offline/ui/qml/components/` | `test_ui` |
 
-`night.py` และ `backend.py` ยาวไฟล์ละราว 17,000 โทเค็น ตัวเล็กอ่านทั้งไฟล์ไม่ไหว ให้บอกชื่อฟังก์ชันที่ต้องแก้ไปเลย
+ไฟล์ใหญ่ถูกแยกแล้ว ใหญ่สุดคือ `night.py` กับ `backend.py` ราว 7,000 โทเค็น
 
 ## 6. ห้าม
 

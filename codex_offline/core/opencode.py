@@ -38,6 +38,7 @@ REFUSED = ("git", "gh", "rm", "rmdir", "rd", "del", "erase", "ri", "Remove-Item"
            "netsh", "icacls", "takeown", "Set-ExecutionPolicy", "shutdown", "Restart-Computer", "Stop-Computer", "Stop-Process", "taskkill", "kill",
            "Invoke-Expression", "iex")
 REFUSAL = """โปรแกรมไม่ให้ AI ใช้คำสั่งนี้ เพราะย้อนกลับไม่ได้ ต่อเน็ต แก้ Git หรือออกนอกโฟลเดอร์โปรเจกต์ AI ทำงานต่อด้วยวิธีอื่นได้ (การลบไฟล์และปิดโปรแกรมมีเครื่องมือให้แล้ว)"""
+LOOK_ONLY = "You can only read now: editing files and running commands is switched off. Write your answer as text.\n"
 ENDING = ("taskkill", "TASKKILL", "Stop-Process", "stop-process", "spps", "kill", "pkill", "killall")
 HARMLESS = ("git status", "git diff", "git log", "git show", "git ls-files")
 
@@ -78,7 +79,7 @@ def download(show, cancel):
     archive.unlink()
 
 
-def config(model, url, num_ctx, think, home="", mcp=None, free=False):
+def config(model, url, num_ctx, think, home="", mcp=None, free=False, look_only=False):
     # No protection: nobody is there to answer, others confuse small models, and ending programs by name ended this app too; for that there is a tool.
     always = [("*", "*", "allow"), ("question", "*", "deny"), ("opencode_*", "*", "deny"), ("execute", "*", "deny")]
     always += [("shell", name + end, "deny") for name in ENDING for end in ("", " *", ".exe *")]
@@ -90,6 +91,8 @@ def config(model, url, num_ctx, think, home="", mcp=None, free=False):
     rules += [("shell", name + " *", "allow") for name in HARMLESS]
     if free:
         rules = always
+    if look_only:
+        rules = rules + [("edit", "*", "deny"), ("shell", "*", "deny")]
     return {
         "$schema": "https://opencode.ai/config.json", "update": "disable", "formatter": False, "automations": False, "snapshots": False,
         "policies": [{"action": "provider.use", "resource": "*", "effect": "deny"}, {"action": "provider.use", "resource": "ollama", "effect": "allow"}],
@@ -176,11 +179,12 @@ def row(part, root):
     return {"text": text[:400], "ok": ok, "detail": (detail if isinstance(detail, str) else json.dumps(detail, ensure_ascii=False))[:8000]}
 
 
-def run(question, root, model, num_ctx, think, home, emit, cancel, session="", limit=0, server=None, web=None, free=False):
+def run(question, root, model, num_ctx, think, home, emit, cancel, session="", limit=0, server=None, web=None, free=False, look_only=False):
     """One job from start to end. ``emit(kind, value)``: doing, tool, text. Returns (session for the next question, last answer, problem or "").
 
     ``limit``: the most seconds it may take, 0 for no end. ``server``: one that stays open for the next question.
     ``web``: a web.Web when it may search the internet. ``free``: no rules and no dead proxy.
+    ``look_only``: it reads and thinks, and has no way to change a file.
     """
     start = program()
     if start is None:
@@ -194,11 +198,13 @@ def run(question, root, model, num_ctx, think, home, emit, cancel, session="", l
     try:
         home = Path(home)
         tools, hint = Deleter(Workspace(root), home / "deleted").tools() + Stopper(group, free, [pid for pid in [getattr(getattr(server, "process", None), "pid", 0)] if pid], root).tools(), (FREE_HINT if free else HINT).format(name=NAME) + about_itself(Path(root))
+        if look_only:
+            tools, hint = [], about_itself(Path(root)) + LOOK_ONLY
         if web is not None:
             tools, hint = tools + web.tools(), hint + web.code_hint(NAME + "_", free)
         lent = ToolServer(tools, hint, cancel)
         (home / "config/opencode").mkdir(parents=True, exist_ok=True)
-        (home / "config/opencode/opencode.json").write_text(json.dumps(config(model, server.url, num_ctx, think, home, lent.config(), free)), encoding="utf-8")
+        (home / "config/opencode/opencode.json").write_text(json.dumps(config(model, server.url, num_ctx, think, home, lent.config(), free, look_only)), encoding="utf-8")
         env = {"XDG_%s_HOME" % name.upper(): str(home / name) for name in ("config", "data", "cache", "state")}
         if free:
             env.update(environment())       # the Git of GitHub Desktop

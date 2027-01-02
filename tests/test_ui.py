@@ -49,7 +49,7 @@ class Window(unittest.TestCase):
         # Whatever this PC has: the tests never start the real opencode.
         cls.patches = [mock.patch.object(opencode, "program", return_value=["x"]), mock.patch.object(opencode, "run", lambda *all, **more: cls.opencode(*all, **more)),
                        mock.patch.object(night.Night, "_ollama", lambda _self, cancel: None), mock.patch.object(night.Night, "_say", lambda *_all: "ครบ\nYES"),
-                       mock.patch.object(night_worker, "suggest_test", return_value=""), mock.patch.object(night_worker, "suggest_start", return_value=""),
+                       mock.patch.object(night_worker, "suggest_start", return_value=""),
                        mock.patch.object(images, "need", lambda: cls.need)]
         for patch in cls.patches:
             patch.start()
@@ -73,7 +73,7 @@ class Window(unittest.TestCase):
         cls.folder.cleanup()
 
     @classmethod
-    def opencode(cls, question, root, model, num_ctx, think, home, emit, cancel, session="", limit=0, server=None, web=None, free=False):
+    def opencode(cls, question, root, model, num_ctx, think, home, emit, cancel, session="", limit=0, server=None, web=None, free=False, look_only=False):
         cls.lent, cls.free = web, free
         cls.asked.append((question, session, model, num_ctx))
         answer = cls.work(question, root, emit, cancel) or "เสร็จ"
@@ -293,8 +293,8 @@ class Window(unittest.TestCase):
         self.assertEqual(self.item("goalText").property("text"), "นับเลขได้")
         self.click("planButton")
         self.idle()
-        self.assertEqual([step["text"] for step in self.backend.state["steps"]], [night.TESTS_FIRST, "เพิ่ม two", "เพิ่ม three", "ไม่เอา"])
-        for index in (3, 0):
+        self.assertEqual([step["text"] for step in self.backend.state["steps"]], ["เพิ่ม two", "เพิ่ม three", "ไม่เอา"])
+        for index in (2,):
             self.backend.removeStep(self.backend.state["steps"][index]["id"])
         self.assertEqual(len(self.asked), 1)        # nothing starts by itself
         self.click("startButton")
@@ -390,14 +390,13 @@ class Window(unittest.TestCase):
 
     def test_commands_of_the_project(self):
         self.mode("night")
-        self.item("testCommand").setProperty("text", "exit 0")
         self.item("startCommand").setProperty("text", "python x.py")
         self.item("startCommand").editingFinished.emit()
-        self.assertEqual((self.backend.state["test_command"], self.backend.state["start_command"]), ("exit 0", "python x.py"))
+        self.assertEqual(self.backend.state["start_command"], "python x.py")
         self.mode("code")
         self.mode("night")
-        self.assertEqual(self.item("testCommand").property("text"), "exit 0")
-        self.backend.setCommands("", "")
+        self.assertEqual(self.item("startCommand").property("text"), "python x.py")
+        self.backend.setStart("")
 
     # ----- files -----
 

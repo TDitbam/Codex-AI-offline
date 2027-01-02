@@ -134,6 +134,12 @@ class Running(Base):
         made = json.loads((self.home / "config/opencode/opencode.json").read_text(encoding="utf-8"))
         self.assertIn("del *", [rule["resource"] for rule in made["permissions"]])
 
+    def test_only_looking(self):
+        for free in (False, True):
+            opencode.run("go", self.root, "m", 8192, False, self.home, lambda *_event: None, self.cancel, free=free, look_only=True)
+            made = json.loads((self.home / "config/opencode/opencode.json").read_text(encoding="utf-8"))
+            self.assertEqual([(rule["action"], rule["effect"]) for rule in made["permissions"][-2:]], [("edit", "deny"), ("shell", "deny")])       # the last match wins
+
     def test_it_knows_its_own_source(self):
         with mock.patch.object(opencode, "ToolServer", side_effect=opencode.ToolServer) as server:
             self.run_it()

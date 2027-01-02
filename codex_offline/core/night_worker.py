@@ -7,13 +7,15 @@ from . import git, opencode
 from .check import new_problems
 from .night_checks import _STATES, CRASH, RUNS, scratch, SILENT, try_start, weakened
 from .ollama import Cancelled, CancelToken, OllamaClient, OllamaError
-from .project import suggest_start, suggest_test
+from .project import suggest_start
+from .night_texts import NO_SEARCH, SEARCH, SOLVE
+from .tools import NAME
 from .workspace import ToolError
 
 log = logging.getLogger("codex")
+STOP_GUESSING = 2       # times that something is wrong before the AI has to look for the cause and a solution
 STRIKES = 3             # times that something is wrong before the helper takes over
 LONGEST_GO = 1800       # seconds for one go of opencode
-TEST_TIMEOUT = 600
 
 
 class Broken(Exception):
@@ -31,7 +33,7 @@ class Stuck(Stumbled):
 class Worker:
     """What the night needs for every step: opencode and the models, the facts about the program, and the way back. See Night in night.py."""
 
-    def __init__(self, client, workspace, emit, model, num_ctx, think, plan, copy, home, test_command="", start_command="", web=None, free=False, go_on=False, helper="", helper_think=None, push_first=False):
+    def __init__(self, client, workspace, emit, model, num_ctx, think, plan, copy, home, start_command="", web=None, free=False, go_on=False, helper="", helper_think=None, push_first=False):
         """``think`` is None for a model that cannot think. ``web``: a web.Web when opencode may search the internet.
         ``free``: opencode works without rules.
         ``go_on``: when the list is done, think of the next steps; may be changed while it works.
@@ -46,10 +48,10 @@ class Worker:
         self._strikes, self._strike_step, self._nothing = 0, "", 0     # _nothing: rounds of thinking without a new step
         self._did = []          # what opencode did in the running step
         self._kept = 0          # steps of this run that changed something and stayed
-        self._test_given, self._start_given = test_command.strip(), start_command.strip()
-        self.test_command, self.start_command = self._test_given, self._start_given
+        self._start_given = self.start_command = start_command.strip()
         self.branch, self._off, self._server = "", threading.Event(), None
-        self._green, self._runs, self._there, self._wanted = None, None, None, ""
+        self._runs, self._there, self._wanted = None, None, ""
+        self._wrongs = []       # what was wrong in the running step, one entry for each time
         self._trouble = ""      # what was wrong before the first step
 
     # ----- the worker -----
@@ -70,7 +72,7 @@ class Worker:
         if server is not None:
             server.close()
 
-    def _opencode(self, text, cancel, session=""):
+    def _opencode(self, text, cancel, session="", look_only=False):
         """One go of opencode; what it changed belongs to the running step, also after Stop or a crash."""
         server, before = self._ollama(cancel), self.workspace.snapshot(cancel)
         inner, failed, circling = CancelToken(), {}, []
@@ -86,7 +88,7 @@ class Worker:
                     inner.set()
         try:
             session, answer, problem = opencode.run(text, self.workspace.root, self.model, self.num_ctx, bool(self.think), self.home, emit, inner,
-                                                    session, LONGEST_GO, server, web=self.web, free=self.free)
+                                                    session, LONGEST_GO, server, web=self.web, free=self.free, look_only=look_only)
         except Cancelled:
             cancel.check()
             raise Stuck("ทำคำสั่งเดิมพลาดซ้ำ %d ครั้ง: %s" % (STRIKES, circling[0][:150] if circling else "")) from None
@@ -146,40 +148,35 @@ class Worker:
     # ----- facts -----
 
     def _look(self, cancel):
-        """(tests green or None, their output, CRASH, SILENT, RUNS or None, output of the program)"""
-        self.test_command = self._test_given or suggest_test(self.workspace)
+        """(CRASH, SILENT, RUNS or None when nobody knows how to start it, output of the program)"""
         self.start_command = self._start_given or suggest_start(self.workspace)
-        green = runs = None
-        tested = shown = ""
-        if self.test_command:
-            self.emit("doing", "กำลังรันเทสต์...")
-            code, tested = self.workspace.run_command(self.test_command, cancel, TEST_TIMEOUT)
-            green = code == 0
-            self.emit("tool", {"text": "%s  %s" % ("เทสต์ผ่าน" if green else "เทสต์ไม่ผ่าน", self.test_command), "ok": green, "detail": "exit code %s\n%s" % (code, tested)})
-        if self.start_command:
-            self.emit("doing", "กำลังลองเปิดโปรแกรม...")
-            runs, shown = try_start(self.workspace, self.start_command, cancel)
-            self.emit("tool", {"text": "%s  %s" % ({CRASH: "เปิดโปรแกรมแล้วพัง", SILENT: "เปิดโปรแกรมแล้วไม่มีอะไรขึ้น", RUNS: "เปิดโปรแกรมได้"}[runs], self.start_command),
-                               "ok": runs != CRASH, "detail": shown})
-        return green, tested, runs, shown
+        if not self.start_command:
+            return None, ""
+        self.emit("doing", "กำลังลองเปิดโปรแกรม...")
+        runs, shown = try_start(self.workspace, self.start_command, cancel)
+        self.emit("tool", {"text": "%s  %s" % ({CRASH: "เปิดโปรแกรมแล้วพัง", SILENT: "เปิดโปรแกรมแล้วไม่มีอะไรขึ้น", RUNS: "เปิดโปรแกรมได้"}[runs], self.start_command),
+                           "ok": runs != CRASH, "detail": shown})
+        return runs, shown
 
-    def _facts(self, green, runs):
-        return "- Tests: %s\n- The program: %s" % (
-            {True: "they pass (%s)" % self.test_command, False: "they FAIL (%s)" % self.test_command, None: "there are none yet"}[green],
-            "%s (%s)" % (_STATES[runs], self.start_command) if runs is not None else "the app does not know how to start it")
+    def _facts(self, runs):
+        return "- The program: " + ("%s (%s)" % (_STATES[runs], self.start_command) if runs is not None else "the app does not know how to start it")
 
     def _wrong(self, cancel):
-        """(everything that is broken now, tests, start): sentences for opencode, "" when the work may stay."""
+        """(everything that is broken now, how the program starts): sentences for opencode, "" when the work may stay."""
         found = weakened(self.workspace) + new_problems(self.workspace, cancel)
-        green, tested, runs, shown = self._look(cancel)
-        # What was red or broken before the step says nothing about it.
-        if green is False and self._green is not False:
-            found.append("The tests fail: %s\n%s" % (self.test_command, tested[-3000:]))
-        elif green is None and self._green is not None:
-            found.append("The tests are gone: put them back.")
+        runs, shown = self._look(cancel)
+        # What was broken before the step says nothing about it.
         if runs is not None and runs < (SILENT if self._runs is None else self._runs):
             found.append("The program is broken: %s. Command: %s\n%s" % (_STATES[runs], self.start_command, shown[-2000:]))
-        return "\n".join(found), green, runs
+        return "\n".join(found), runs
+
+    def _next_try(self, problem, text):
+        """What to say to opencode: ``text``, or after STOP_GUESSING times that it should find the cause and a way out first."""
+        self._wrongs.append(problem[-1500:])
+        if len(self._wrongs) != STOP_GUESSING:
+            return text
+        self.emit("notice", "ผิดซ้ำ %d รอบ ให้ AI หยุดเดา แล้ว%sหาสาเหตุและวิธีแก้ก่อน" % (STOP_GUESSING, "ค้นเว็บ" if self.web else ""))
+        return SOLVE.format(count=len(self._wrongs), problems="\n".join("%d. %s" % item for item in enumerate(self._wrongs, 1)), search=SEARCH.format(tool=NAME + "_") if self.web else NO_SEARCH)
 
     # ----- safety -----
 

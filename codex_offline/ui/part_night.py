@@ -23,18 +23,16 @@ class NightPart:
         state = self._state
         return Night(OllamaClient(self.store.settings["url"]), self.workspace, self._post, state["model"], max(state["num_ctx"], LEAST_CONTEXT),
                      state["think"] if self._ability("thinking") else None, self._plan, Copy(self.store.folder, self.workspace.root), self.store.folder / "opencode",
-                     state["test_command"], state["start_command"],
+                     state["start_command"],
                      self._new_web("\n".join([goal, self._plan.goal] + [step["text"] for step in self._plan.shown()])) if state["web"] else None, state["free"], state["go_on"],
                      state["helper"], state["think"] if any(model["name"] == state["helper"] and model["thinking"] for model in self._models) else None, state["push_first"])
 
-    @Slot(str, str)
-    def setCommands(self, test, start):
-        """How the project is tested and started; "" means that the app finds it out."""
+    @Slot(str)
+    def setStart(self, command):
+        """How the program is started; "" means that the app finds it out."""
         if self._state["mode"] != "chat" and self.workspace is not None and not self._state["busy"]:
-            root, settings = str(self.workspace.root), self.store.settings
-            self.store.set("tests", {**settings["tests"], root: {"command": test.strip(), "on": False}})
-            self.store.set("starts", {**settings["starts"], root: start.strip()})
-            self._update(test_command=test.strip(), start_command=start.strip())
+            self.store.set("starts", {**self.store.settings["starts"], str(self.workspace.root): command.strip()})
+            self._update(start_command=command.strip())
 
     def _may_start(self):
         if self._state["mode"] != "night" or self._state["busy"]:

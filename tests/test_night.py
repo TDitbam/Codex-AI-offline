@@ -1,4 +1,4 @@
-"""The night without opencode and Ollama: both are replaced, Git, the tests and the program are real."""
+"""The night without opencode and Ollama: both are replaced, Git and the program are real."""
 import os
 import subprocess
 import sys
@@ -15,7 +15,8 @@ from codex_offline.core.workspace import Workspace
 TEST = "import unittest, app\n\n\nclass T(unittest.TestCase):\n    def test_one(self):\n        self.assertEqual(app.one(), 1)\n"
 APP = "def one():\n    return 1\n\n\nif __name__ == '__main__':\n    print('hello')\n"
 TWO = APP.replace("\n\nif", "\n\ndef two():\n    return 2\n\n\nif")
-COMMAND, START = '& "%s" -m unittest' % sys.executable, '& "%s" app.py' % sys.executable
+CRASHES = APP.replace("print('hello')", "1 / 0")
+START = '& "%s" app.py' % sys.executable
 
 
 class Base(unittest.TestCase):
@@ -26,11 +27,10 @@ class Base(unittest.TestCase):
         self.root.mkdir()
         (self.root / "app.py").write_bytes(APP.encode())
         (self.root / "test_app.py").write_bytes(TEST.encode())
-        self.cancel, self.events, self.asked, self.steps, self.said, self.waited, self.models, self.judges = CancelToken(), [], [], [], [], [], [], []
+        self.cancel, self.events, self.asked, self.steps, self.said, self.waited, self.models, self.judges, self.looks = CancelToken(), [], [], [], [], [], [], [], []
         self.plan, self.copy, self.opened = night.Plan(self.home, self.root), Copy(self.home, self.root), 0
         for where, name, value in ((opencode, "run", self.opencode), (Workspace, "run_command", lambda _self, *all: self.command(*all)), (night.Night, "_ollama", lambda _self, cancel: None),
                                    (night.Night, "_say", lambda _self, messages, length, cancel: (self.judges.append(_self.model), self.say(messages))[1]),
-                                   (night_worker, "suggest_test", lambda w: COMMAND if (w.root / "test_app.py").is_file() else ""),
                                    (night_worker, "suggest_start", lambda w: START if (w.root / "app.py").is_file() else ""),
                                    (night.Night, "_wait", lambda _self, seconds, cancel: (self.waited.append(seconds), cancel.check()))):
             patch = mock.patch.object(where, name, value)
@@ -44,12 +44,15 @@ class Base(unittest.TestCase):
 
     def say(self, messages):
         self.reviews.append(messages[-1]["content"])
+        if "A reviewer objects" in messages[-1]["content"]:
+            return self.said.pop(0) if self.said and self.said[0].endswith(("RIGHT", "WRONG")) else "WRONG"
         return self.said.pop(0) if self.said else "ครบ\nYES"
 
-    def opencode(self, text, root, model, num_ctx, think, home, emit, cancel, session="", limit=0, server=None, web=None, free=False):
+    def opencode(self, text, root, model, num_ctx, think, home, emit, cancel, session="", limit=0, server=None, web=None, free=False, look_only=False):
         """Each entry of ``steps`` is a function; its text is the answer."""
         self.asked.append(text)
         self.models.append(model)
+        self.looks.append(look_only)
         answer = self.steps.pop(0)() if self.steps else "เสร็จ"
         return answer if isinstance(answer, tuple) else ("ses", answer or "เสร็จ", "")
 
@@ -103,12 +106,11 @@ class Planning(Base):
     def test_what_no_ai_may_plan(self):
         for text, check, refused in REAL:
             with self.subTest(text):
-                self.assertEqual(bool(night.unwanted(text, check, True)), refused)
-        self.assertEqual(night.unwanted(REAL[0][0], "", False), "")      # red tests may need it
+                self.assertEqual(bool(night.unwanted(text, check)), refused)
 
     def test_first_list_is_sifted(self):
         answer = "\n".join("STEP: %s | CHECK: %s" % (text, check) for text, check, _refused in (REAL[2], REAL[6], REAL[5], REAL[9]))
-        self.steps, self.said = [lambda: answer], ["KEEP 3\nKEEP 1\nDROP 2: ไม่เกี่ยวกับเป้าหมาย"]
+        self.steps, self.said = [lambda: answer], ["PART", "ไม่เกี่ยวกับเป้าหมาย\nUNRELATED", "ไม่เกี่ยวกับเป้าหมายจริง\nUNRELATED", "ไม่แน่ใจ\nUNRELATED", "เป็นส่วนหนึ่ง\nPART"]
         self.worker().plan_it("ลบแชทง่ายขึ้น", self.cancel)
         self.assertEqual([step["text"] for step in self.plan.shown()], [REAL[6][0], REAL[9][0]])        # in the order of the plan
         self.assertIn("Registry", self.notices())
@@ -126,7 +128,8 @@ class Planning(Base):
         self.worker().plan_it("เครื่องคิดเลข", self.cancel)
         self.assertEqual(self.app(), APP)       # it may only look
         self.assertIn("เครื่องคิดเลข", self.asked[0])
-        self.assertIn("they pass", self.asked[0])
+        self.assertEqual(self.looks, [True])
+        self.assertIn("it starts and runs", self.asked[0])
         again = night.Plan(self.home, self.root)
         self.assertEqual((again.goal, again.ready, len(again.steps), again.interrupted), ("เครื่องคิดเลข", False, 3, False))
 
@@ -146,16 +149,13 @@ class Planning(Base):
         with self.assertRaisesRegex(night.Broken, "แตกงานไม่ได้"):
             self.worker().plan_it("x", self.cancel)
 
-    def test_what_is_broken_or_untested_comes_first(self):
-        answer = lambda: "STEP: เพิ่มปุ่มล้าง | CHECK: ว่าง"
-        for app, test, first in ((APP.replace("return 1", "return 5"), TEST, night.REPAIR_FIRST), (APP.replace("print('hello')", "1 / 0"), TEST, night.REPAIR_FIRST),
-                                 ("def one():\n    return 1\n\n\ndef main():\n    print(one())\n", TEST, night.REPAIR_FIRST), (APP, None, night.TESTS_FIRST)):
-            with self.subTest(app=app, test=test):
+    def test_what_is_broken_comes_first(self):
+        for app, first in ((CRASHES, [night.REPAIR_FIRST]), ("def one():\n    return 1\n\n\ndef main():\n    print(one())\n", [night.REPAIR_FIRST]), (APP, [])):
+            with self.subTest(app=app):
                 (self.root / "app.py").write_text(app)
-                (self.root / "test_app.py").unlink() if test is None else (self.root / "test_app.py").write_text(test)
-                self.steps = [answer]
+                self.steps = [lambda: "STEP: เพิ่มปุ่มล้าง | CHECK: ว่าง"]
                 self.worker().plan_it("x", self.cancel)
-                self.assertEqual([step["text"] for step in self.plan.shown()], [first, "เพิ่มปุ่มล้าง"])
+                self.assertEqual([step["text"] for step in self.plan.shown()], first + ["เพิ่มปุ่มล้าง"])
 
 
 class Steps(Base):
@@ -166,13 +166,13 @@ class Steps(Base):
         self.assertIn("เป้าหมาย", self.asked[0])
         self.assertIn("[done] เพิ่ม two", self.asked[1])
         self.assertIn("เสร็จ 2 จาก 2", self.notices())
-        self.assertIn("they pass", self.reviews[0])
+        self.assertIn("it starts and runs", self.reviews[0])
         self.assertIn("เพิ่ม three", (self.root / "ai-log/LOOP.md").read_text(encoding="utf-8"))
 
     def test_broken_work_is_sent_back_then_taken_back(self):
-        bad = self.write("app.py", APP.replace("return 1", "return 7"))
+        bad = self.write("app.py", CRASHES)
         self.go(bad, self.write("app.py", TWO), jobs=["ก"])
-        self.assertIn("The tests fail", self.asked[1])
+        self.assertIn("The program is broken", self.asked[1])
         self.assertEqual((self.states(), self.app()), ([night.DONE], TWO))
         self.go(*[bad] * 20, jobs=["ข"])
         self.assertEqual((self.states(), self.app(), self.plan.steps[0]["tries"]), ([night.FAILED], TWO, night.MAX_TRIES))
@@ -190,6 +190,13 @@ class Steps(Base):
         self.assertIn("ขาด more", self.asked[1])
         self.go(*[self.write("more.py", "y = %d\n" % n) for n in range(2, 6)], jobs=["ข"], said=["ยังไม่ครบ\nNO"] * 4)
         self.assertEqual((self.states(), (self.root / "more.py").read_text()), ([night.FAILED], "y = 1\n"))
+
+    def test_picky_objections_do_not_count(self):
+        self.go(self.write("app.py", TWO), jobs=["ก"], said=["อยากได้ตัวอย่างการใช้ด้วย\nNO", "ได้ 2 ตามที่สั่ง\nRIGHT"])
+        self.assertEqual((self.states(), len(self.asked)), ([night.DONE], 1))
+        self.assertIn("อยากได้ตัวอย่าง", self.reviews[1])
+        self.go(self.write("more.py", "y = 1\n"), self.write("more.py", "y = 2\n"), jobs=["ข"], said=["ขาด y\nNO", "ไม่ได้ 2\nWRONG", "YES"])
+        self.assertEqual((self.states(), len(self.asked)), ([night.DONE], 3))
 
     def test_tests_cannot_be_weakened(self):
         self.go(self.write("test_app.py", "import unittest\n"), self.write("test_app.py", TEST + "\n\nx = 1\n"), jobs=["ก"])
@@ -221,12 +228,39 @@ class Steps(Base):
         self.go(self.write("output.txt", "x"), jobs=["เขียนผลลง output.txt"])
         self.assertTrue((self.root / "fix_mine.py").exists() and (self.root / "output.txt").exists())
 
-    def test_repairing_first_needs_green_tests(self):
-        (self.root / "app.py").write_bytes(APP.replace("return 1", "return 5").encode())
+    def test_repairing_first_needs_a_running_program(self):
+        (self.root / "app.py").write_bytes(CRASHES.encode())
         self.go(self.write("note.py", "x = 1\n"), self.write("app.py", APP), jobs=[night.REPAIR_FIRST])
-        self.assertIn("Output of the tests", self.asked[0])
-        self.assertIn("The tests fail", self.asked[1])
+        self.assertIn("Output of the program", self.asked[0])
+        self.assertIn("The program is broken", self.asked[1])
         self.assertEqual((self.states(), self.app()), ([night.DONE], APP))
+
+    def test_tests_are_never_run(self):
+        (self.root / "test_app.py").write_text("import unittest\nopen('was_run', 'w').close()\n")
+        self.go(self.write("app.py", TWO), jobs=["ก"])
+        self.assertEqual((self.states(), (self.root / "was_run").exists()), ([night.DONE], False))
+
+    def test_two_times_wrong_then_it_looks_for_the_cause(self):
+        bad = self.write("app.py", CRASHES)
+        self.go(bad, bad, self.write("app.py", TWO), jobs=["ก"])
+        self.assertNotIn("stop guessing", self.asked[1])
+        self.assertIn("gone wrong 2 times", self.asked[2])
+        self.assertIn("ZeroDivisionError", self.asked[2])
+        self.assertIn("very small command", self.asked[2])         # no internet
+        self.assertIn("หยุดเดา", self.notices())
+        self.assertEqual((self.states(), self.app()), ([night.DONE], TWO))
+        # With the web it has to search; every step counts from the start, and the words of the reviewer count too.
+        self.asked.clear()
+        self.plan.start("x", [("ข", ""), ("ค", "")])
+        self.plan.approve()
+        self.steps, self.said = [self.write("more.py", "y = %d\n" % number) for number in range(3)] + [self.write("last.py", "y = 1\n")], ["ขาด ก\nNO", "ขาด ข\nNO", "YES", "YES"]
+        worker = self.worker()
+        worker.web, worker.helper = mock.Mock(), "big"
+        worker.run(self.cancel)
+        self.assertIn("app_web_search", self.asked[2])
+        self.assertIn("1. ขาด ก\n2. ขาด ข", self.asked[2])
+        self.assertNotIn("stop guessing", self.asked[3])
+        self.assertEqual(self.states(), [night.DONE] * 2)
 
 
 if __name__ == "__main__":

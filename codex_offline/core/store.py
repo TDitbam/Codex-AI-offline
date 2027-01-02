@@ -13,7 +13,7 @@ from pathlib import Path
 # "go_on": the mode for 24 hours thinks of more work when its list is done.
 # "model" is for the chat; "model_code" and "model_night" are "" until the user picks one.
 DEFAULTS = {"url": "http://127.0.0.1:11434", "mode": "chat", "model": "", "model_code": "", "model_night": "", "helper": "", "num_ctx": 16384, "think": False,
-            "run_as_admin": False, "tts_off": [], "tts_mic": [], "tests": {}, "starts": {}, "log_off": [], "workspace": "", "web": False, "web_code": True, "free": False, "go_on": True, "push_first": False, "web_key": "",
+            "run_as_admin": False, "tts_off": [], "tts_mic": [], "starts": {}, "log_off": [], "workspace": "", "web": False, "web_code": True, "free": False, "go_on": True, "push_first": False, "web_key": "",
             "update_auto": False, "update_last": "", "to_tray": True, "notify": True, "keys": {}}
 
 

@@ -133,28 +133,15 @@ def is_new(text, known):
     return all(difflib.SequenceMatcher(None, short, "".join(old.lower().split())[:300], autojunk=False).ratio() < 0.8 for old in known)
 
 
-def unwanted(text, check, green):
+def unwanted(text, check):
     """Why the app itself refuses a step that an AI thought of, or ""."""
     for why, pattern in _HARMFUL:
         if pattern.search(text) or pattern.search(check):
             return why
     files = [name.replace("\\", "/") for name in _FILE.findall(text)]
-    if green and files and _TEST_FILE.search(files[0]) and _ONLY_TESTS.search(text):
-        return "เทสต์ผ่านอยู่แล้ว ไม่ต้องแก้"
+    if files and _TEST_FILE.search(files[0]) and _ONLY_TESTS.search(text):
+        return "แก้แค่เทสต์ โปรแกรมไม่ได้ดีขึ้น"
     return ""
-
-
-def chosen(text, count):
-    """([numbers to keep, best first], [what was dropped and why]) of the critic. What it did not mention stays."""
-    keep, drop = [], {}
-    for word, number, why in re.findall(r"(?im)^[^\w\n]*(KEEP|DROP)\W*?(\d+)[ \t*.:|-]*(.*)$", text):
-        number = int(number)
-        if 1 <= number <= count and number not in keep and number not in drop:
-            if word.upper() == "KEEP":
-                keep.append(number)
-            else:
-                drop[number] = why.strip()[:200]
-    return keep + [number for number in range(1, count + 1) if number not in keep and number not in drop], ["%d. %s" % item for item in drop.items()]
 
 
 def verdict(text):

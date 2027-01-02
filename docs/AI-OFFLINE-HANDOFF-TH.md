@@ -79,11 +79,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build_release.ps1
 | สลับ 3 โหมด โมเดลต่อโหมด รายการแชท | `_show_mode`, `_show_model` ใน `ui/backend.py`, `Sidebar.qml` | `test_ui` |
 | แชทปกติ | `core/chat.py`, `core/ollama.py` | `test_chat` |
 | เขียนโค้ด (หนึ่งงาน) | `_job` ใน `ui/backend.py`, `core/opencode.py`, `OpencodeCard.qml` | `test_opencode`, `test_ui` |
-| เขียนโค้ด 24 ชม. | `core/night.py`, `NightPanel.qml` | `test_night`, `test_ui` |
+| เขียนโค้ด 24 ชม. | `core/night.py` (ลำดับงาน), `night_worker.py` (opencode, ตรวจ, ย้อน), `night_plan.py` (รายการ), `night_checks.py`, `night_texts.py` (คำสั่งถึงโมเดล), `ui/part_night.py`, `NightPanel.qml` | `test_night`, `test_ui` |
 | สำเนาที่ดีล่าสุด | `core/copies.py` | `test_night_trouble` |
 | ไฟล์ของโปรเจกต์ ย้อนงาน รันคำสั่ง | `core/workspace.py`, `core/process.py` | `test_workspace`, `test_process` |
 | ตรวจโค้ดที่แก้ | `core/check.py` | `test_check` |
-| หาคำสั่งเทสต์และคำสั่งเปิดโปรแกรม ไฟล์กติกา | `core/project.py`, `ProjectPanel.qml` | `test_workspace`, `test_ui` |
+| หาคำสั่งเปิดโปรแกรม ไฟล์กติกา | `core/project.py`, `ProjectPanel.qml` | `test_workspace`, `test_ui` |
 | Git branch ของโหมด 24 ชม. | `core/git.py` | `test_night_trouble` |
 | บันทึกงาน | `core/worklog.py` | `test_worklog` |
 | ค้นเว็บ | `core/web.py`, `WebPanel.qml` | `test_web` |
@@ -190,6 +190,22 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build_release.ps1
 - ผล: คำสั่งที่รันและผลจริง
 - ค้าง: อะไรยังไม่เสร็จหรือยังไม่ได้ทดสอบ (ไม่มีให้เขียนว่า ไม่มี)
 ```
+
+### 2027-01-02 | หลัง 0.12.2 | ไม่รันเทสต์ในโหมด 24 ชม. และหยุดเดาหลังผิด 2 รอบ
+- ขอ: ยกเลิกระบบรันเทสต์ ถ้า error 2 รอบให้หาทางแก้เลย
+- ทำ: เอาการรันเทสต์ ช่อง "เทสต์ด้วย" และขั้นเขียนเทสต์ออก, `_next_try` กับ `SOLVE` ใน `core/night_worker.py` และ `night_texts.py`
+- เหตุผล: เทสต์ทำให้ช้าและ AI วนแก้เทสต์ ยังตรวจไวยากรณ์ ชื่อที่หาย การเปิดโปรแกรม และคนจับผิด แต่ของเดิมที่ผิดแบบเงียบๆ หลุดได้ เทสต์ของโปรเจกต์นี้เองที่คนรันยังอยู่
+- เพิ่ม: ลองจริงแล้ว qwen ตัวจับผิดค้านเรื่องที่โจทย์ไม่ได้ขอ 3 รอบทั้งที่งานถูก จึงเพิ่ม `REFEREE` เช็กคำค้านก่อนนับ
+- ผล: `run_tests.ps1` ผ่าน 182 ข้อ, วัดกับ `qwen3.5:4b` จริง: เช็กคำค้านถูก 24 จาก 24, คัดแผนเก็บงานที่ควรทำ 18 จาก 18 และตัดงานนอกเรื่อง 12 จาก 15 (ที่หลุดคือเป้าหมายกว้าง), ขั้นเดียวกันเสร็จใน 29 วินาที เดิมเกิน 100 วินาทียังไม่จบ
+- บทเรียน: ถามโมเดลเล็กทีละข้อ ให้คิดก่อนแล้วตอบคำเดียวท้ายสุด คำตอบต้องตรงความหมายตรงๆ (RIGHT/WRONG ดีกว่า PICKY/MISSING) ถามหลายข้อรวมกันแล้วสับสน
+- เพิ่ม: ตอนแตกงานและคิดงาน opencode อ่านได้อย่างเดียว (`look_only`) เพราะเคยแก้ไฟล์ตอนที่ควรแค่คิด
+- ค้าง: ยังไม่ได้ลองคิดงานต่อทั้งรอบกับ AI จริงหลังแก้ชุดสุดท้าย, ยังไม่ push ไม่ build
+
+### 2027-01-02 | หลัง 0.12.2 | แยก night.py และ backend.py
+- ขอ: ให้เลือกแก้สิ่งที่ควรแก้ที่สุด
+- ทำ: ย้ายโค้ดเป็นก้อนด้วยสคริปต์ `core/night_*.py` 4 ไฟล์ และ `ui/part_*.py` 5 ไฟล์ กับ `ui/common.py` ชื่อเดิมใน `night` ยังเรียกได้
+- เหตุผล: `qwen3.5:4b` อ่านไฟล์ 50 KB ไม่ไหว อ่านวนซ้ำ
+- ผล: ไฟล์ใหญ่สุดเหลือราว 23 KB เทสต์ผ่าน 178 ข้อก่อนแก้อย่างอื่นต่อ
 
 ### 2027-01-02 | หลัง 0.12.2 | คัดแผนตั้งแต่แตกงาน
 - ขอ: กันแผนงานเพี้ยน หลัง qwen เสนอให้ซ่อน log ใน Registry ดึงโค้ดแบบซ่อนที่อยู่ และดูโปรแกรมของคู่แข่ง จากเป้าหมายที่กว้าง

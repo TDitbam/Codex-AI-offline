@@ -5,12 +5,12 @@ from unittest import mock
 from codex_offline.core import night, opencode
 from codex_offline.core.ollama import OllamaError
 
-from .test_night import APP, TWO
+from .test_night import APP, CRASHES, TWO
 from .test_night import Base as NightBase
 
 
 class Helper(NightBase):
-    BAD = APP.replace("return 1", "return 7")
+    BAD = CRASHES
 
     def test_takes_over_after_three_times_and_goes_back(self):
         bad, seen = self.write("app.py", self.BAD), []
@@ -40,7 +40,7 @@ class Helper(NightBase):
         self.assertEqual((self.models, self.states()), (["m"] * 4, [night.DONE]))
 
     def test_the_same_failing_command(self):
-        def run(text, root, model, num_ctx, think, home, emit, cancel, session="", limit=0, server=None, web=None, free=False):
+        def run(text, root, model, num_ctx, think, home, emit, cancel, session="", limit=0, server=None, web=None, free=False, look_only=False):
             self.models.append(model)
             if model == "big":
                 (self.root / "app.py").write_text(TWO)
@@ -112,12 +112,11 @@ class ThinkingOn(NightBase):
         again = night.Plan(self.home, self.root)
         self.assertEqual((len(again.steps), again.known()[0]), (night.MAX_STEPS, ("งานที่ 0", night.DONE)))
 
-    def test_critic_drops_and_orders(self):
-        self.assertEqual(night.chosen("KEEP 3\n- **DROP 1**: ซ้ำ\nKEEP 9\nblah", 4), ([3, 2, 4], ["1. ซ้ำ"]))
-        self.assertEqual(night.chosen("ไม่เข้าใจ", 2), ([1, 2], []))
+    def test_critic_drops_only_when_sure(self):
         self.go(self.write("app.py", TWO), self.think("เพิ่มประวัติการคำนวณ", "เปลี่ยนสีพื้นหลัง"), self.stop_after(self.write("three.py", "x = 3\n")),
-                jobs=["เพิ่ม two"], said=["YES", "DROP 1: ไม่จำเป็น\nKEEP 2"], go_on=True)
-        self.assertEqual([step["text"] for step in self.plan.shown()], ["เพิ่ม two", "เปลี่ยนสีพื้นหลัง"])
+                jobs=["เพิ่ม two"], said=["YES", "?\nUNRELATED", "เป็นส่วนหนึ่ง\nPART", "แค่สี\nUNRELATED", "แค่สีจริงๆ\nUNRELATED"], go_on=True)
+        self.assertEqual([step["text"] for step in self.plan.shown()], ["เพิ่ม two", "เพิ่มประวัติการคำนวณ"])
+        self.assertEqual(self.looks, [False, True, False])
 
     def test_helper_thinks_after_three_empty_rounds(self):
         same = self.think("เพิ่ม two เข้าไป")

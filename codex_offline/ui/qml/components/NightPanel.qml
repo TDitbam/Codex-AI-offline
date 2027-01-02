@@ -11,14 +11,12 @@ Rectangle {
     // The state changes all the time; these only when there is something new. So nothing typed is lost and the list does not jump.
     readonly property string savedGoal: s.goal
     readonly property string savedStart: s.start_command
-    readonly property string savedTest: s.test_command
     readonly property string savedSteps: JSON.stringify(s.steps)
     readonly property var steps: JSON.parse(savedSteps)
     readonly property int waiting: steps.filter(function(step) { return step.state === "waiting" }).length
     onSavedGoalChanged: goal.text = savedGoal
     onSavedStartChanged: start.text = savedStart
-    onSavedTestChanged: test.text = savedTest
-    Component.onCompleted: { goal.text = savedGoal; start.text = savedStart; test.text = savedTest }
+    Component.onCompleted: { goal.text = savedGoal; start.text = savedStart }
     implicitHeight: body.implicitHeight + 28
     radius: Theme.radius
     color: Theme.surface
@@ -160,12 +158,9 @@ Rectangle {
             spacing: 8
             Text { text: "เปิดโปรแกรมด้วย"; color: Theme.muted; font.pixelSize: Theme.smallSize }
             Field { id: start; objectName: "startCommand"; implicitHeight: 30; enabled: panel.idle; font.family: Theme.monoFamily; font.pixelSize: Theme.smallSize
-                    placeholderText: panel.s.start_guess || "หาให้เอง"; onEditingFinished: Backend.setCommands(test.text, start.text) }
-            Text { text: "เทสต์ด้วย"; color: Theme.muted; font.pixelSize: Theme.smallSize }
-            Field { id: test; objectName: "testCommand"; implicitHeight: 30; enabled: panel.idle; font.family: Theme.monoFamily; font.pixelSize: Theme.smallSize
-                    placeholderText: panel.s.test_guess || "หาให้เอง"; onEditingFinished: Backend.setCommands(test.text, start.text) }
+                    placeholderText: panel.s.start_guess || "หาให้เอง"; onEditingFinished: Backend.setStart(start.text) }
         }
         Text { objectName: "nightNote"; visible: text.length > 0; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.warning; text: panel.s.night_note; textFormat: Text.PlainText }
-        Note { text: (panel.s.is_admin ? "ตอนนี้มีสิทธิ์ admin โค้ดที่ AI เขียนจะรันด้วยสิทธิ์นี้ " : "") + "AI แก้ไฟล์และรันคำสั่งเองโดยไม่ถาม และลองเปิดโปรแกรมของคุณหลังทุกขั้น ขั้นที่ไม่ผ่านจะถูกย้อน " + (panel.s.go_on ? "ครบรายการแล้ว AI จะคิดงานต่อเอง" : "ครบแล้วหยุดเอง") + " อย่าแก้ไฟล์ในโปรเจกต์นี้ระหว่างทำ และอย่าพับจอโน้ตบุ๊ก" }
+        Note { text: (panel.s.is_admin ? "ตอนนี้มีสิทธิ์ admin โค้ดที่ AI เขียนจะรันด้วยสิทธิ์นี้ " : "") + "AI แก้ไฟล์และรันคำสั่งเองโดยไม่ถาม ลองเปิดโปรแกรมของคุณหลังทุกขั้น (ไม่รันเทสต์) ผิดซ้ำ 2 รอบจะหาสาเหตุและวิธีแก้ก่อน ขั้นที่ไม่ผ่านจะถูกย้อน " + (panel.s.go_on ? "ครบรายการแล้ว AI จะคิดงานต่อเอง" : "ครบแล้วหยุดเอง") + " อย่าแก้ไฟล์ในโปรเจกต์นี้ระหว่างทำ และอย่าพับจอโน้ตบุ๊ก" }
     }
 }

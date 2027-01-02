@@ -1,13 +1,14 @@
 """The mode for 24 hours: the owner says what they want, agrees to a list of steps, and opencode does one after the other.
 
 Nothing runs without a goal and a list the owner agreed to. Every step is judged by facts first: the app
-starts the program and runs the tests. What is not good enough is taken back completely, also after a
+looks for broken code and starts the program. Tests are not run. What is not good enough is taken back completely, also after a
 power cut and without Git, see copies.py. When the list is done, the AI thinks of the
 next steps itself and goes on until the owner stops it (``go_on``); without that it stops there.
 
 One small, fast model plays two people who do not see each other's thoughts: one writes the code, the other
 looks for what the first one made up. After STRIKES times that something is wrong, the larger ``helper``
-does the step alone from the start; then the two go on.
+does the step alone from the start; then the two go on. Before that, after STOP_GUESSING times, the small one
+has to find the cause and a solution, also on the internet, before it may change a file again.
 
 night_texts.py    what is said to the models
 night_plan.py     the list of steps
@@ -21,8 +22,8 @@ from datetime import datetime
 
 from . import git
 from .night_checks import _text, CRASH, RUNS, SILENT, try_start
-from .night_plan import chosen, DOING, DONE, FAILED, is_new, MAX_DIFF, MAX_STEPS, Plan, steps_in, unwanted, verdict, WAITING
-from .night_texts import CORRECT, CRITIC, DO, FREE, IDLE, INSTALLED, JUDGE, LIST_NOW, LOOK_FOR, MORE, NO_GOAL, PLAN, REPAIR, REPAIR_FIRST, TESTS_FIRST, VERIFY
+from .night_plan import DOING, DONE, FAILED, is_new, MAX_DIFF, MAX_STEPS, Plan, steps_in, unwanted, verdict, WAITING
+from .night_texts import CORRECT, CRITIC, DO, FREE, IDLE, INSTALLED, JUDGE, LIST_NOW, LOOK_FOR, MORE, NO_GOAL, PLAN, REFEREE, REPAIR, REPAIR_FIRST, SURE, VERIFY
 from .night_worker import Broken, STRIKES, Stuck, Stumbled, Worker
 from .ollama import Cancelled, OllamaError
 from .project import rules_file
@@ -52,23 +53,21 @@ class Night(Worker):
         """Read the project and write the steps for the goal. The owner looks at them before anything is done."""
         try:
             self._prepare(cancel)
-            green, _tested, runs, _shown = self._look(cancel)
+            runs, _shown = self._look(cancel)
             code = [name for name in self.workspace.file_names() if name.rsplit(".", 1)[-1] in ("py", "js", "ts", "html", "cs", "java", "go", "rs", "cpp", "c", "ps1")]
-            facts = ("- Files: %s\n" % ", ".join(code[:40]) if code else "- The folder has no code yet.\n") + self._facts(green, runs)
+            facts = ("- Files: %s\n" % ", ".join(code[:40]) if code else "- The folder has no code yet.\n") + self._facts(runs)
             question = PLAN.format(goal=goal, facts=facts, installed=FREE if self.free else INSTALLED)
             self.emit("doing", "AI กำลังอ่านโปรเจกต์และแตกงาน...")
             steps = self._steps_for(question, cancel)
             if steps:
-                wanted = self._sift(steps, goal, "(none)", green, cancel)
+                wanted = self._sift(steps, goal, "(none)", cancel)
                 if not wanted:
                     raise Broken("งานที่ AI คิดมาไม่ควรทำสักข้อ ลองบอกเป้าหมายให้ชัดขึ้น เช่น อยากให้กดอะไรแล้วได้อะไร")
                 steps = wanted
             if not steps:
                 raise Broken("AI แตกงานไม่ได้ ลองบอกให้ชัดขึ้นว่าอยากให้โปรแกรมทำอะไรได้ หรือเพิ่มงานเองทีละข้อ")
-            if green is False or runs == CRASH or runs == SILENT and self._never_starts():
-                steps.insert(0, (REPAIR_FIRST, "รันเทสต์เดิมแล้วผ่าน และเปิดโปรแกรมแล้วใช้งานได้"))
-            elif code and green is None:
-                steps.insert(0, (TESTS_FIRST, "รันเทสต์แล้วผ่าน"))
+            if runs == CRASH or runs == SILENT and self._never_starts():
+                steps.insert(0, (REPAIR_FIRST, "เปิดโปรแกรมแล้วใช้งานได้"))
             self.plan.start(goal, steps)
             self.emit("steps")
         except Stumbled as error:
@@ -76,34 +75,43 @@ class Night(Worker):
         finally:
             self._close()
 
-    def _sift(self, steps, goal, past, green, cancel, best_first=False):
+    def _sift(self, steps, goal, past, cancel, tell=True):
         """The steps that are worth doing. What is left out is told, so that the owner can add it again."""
         good, dropped = [], []
         for text, check in steps:
-            why = unwanted(text, check, green)
+            why = unwanted(text, check)
             if why:
                 dropped.append("%s → %s" % (text[:160], why))
             else:
                 good.append((text, check))
         if good:
             self.emit("doing", "AI อีกคนกำลังค้านว่างานไหนไม่ควรทำ...")
-            numbers, others = chosen(self._say([{"role": "user", "content": CRITIC.format(
-                goal=goal, past=past, steps="\n".join("%d. %s (check: %s)" % (n, text, check) for n, (text, check) in enumerate(good, 1)))}], 600, cancel), len(good))
-            for line in others:
-                number, _dot, why = line.partition(". ")
-                dropped.append("%s → %s" % (good[int(number) - 1][0][:160], why or "ไม่ตรงเป้าหมาย"))
-            good = [good[number - 1] for number in (numbers if best_first else sorted(numbers))]
+        for step in list(good):
+            why = self._objection(step, goal, past, cancel)
+            if why:
+                good.remove(step)
+                dropped.append("%s → %s" % (step[0][:160], why))
         self.emit("tool", {"text": "คนค้าน  ให้ทำ %d ข้อ ตัดออก %d ข้อ" % (len(good), len(dropped)), "ok": True, "detail": "\n".join(dropped)})
-        if dropped and not best_first:
+        if dropped and tell:
             self.emit("notice", "ตัดงานที่ไม่ควรทำออก %d ข้อ ถ้าอยากได้จริง เพิ่มเองได้:\n%s" % (len(dropped), "\n".join("- " + line for line in dropped)))
         return good
+
+    def _objection(self, step, goal, past, cancel):
+        """Why this step does not belong to what the owner wants, or "". Only after the critic said so two times."""
+        messages = [{"role": "user", "content": CRITIC.format(goal=goal, past=past, step=step[0], check=step[1] or "it works")}]
+        for again in range(2):
+            said = self._say(messages, 250, cancel)
+            if not re.search(r"\bUNRELATED\W*$", said):
+                return ""
+            messages += [{"role": "assistant", "content": said}, {"role": "user", "content": SURE}]
+        return self._line(re.sub(r"\s*\bUNRELATED\W*$", "", said)) or "ไม่เกี่ยวกับเป้าหมาย"
 
     def _steps_for(self, question, cancel):
         """[(step, check)] that opencode writes after it read the project."""
         self.workspace.begin_task()
         self.plan.working(True)
         try:
-            _session, text = self._opencode(question, cancel)
+            _session, text = self._opencode(question, cancel, look_only=True)
         finally:
             self._take_back()       # it may only look
             self.plan.working(False)
@@ -124,7 +132,7 @@ class Night(Worker):
             with self._helped("คิดงานต่อ %d รอบแล้วไม่ได้เรื่องใหม่" % STRIKES):
                 return self._think_on(cancel)
         try:
-            steps = self._steps_for(MORE.format(goal=self.plan.goal or NO_GOAL, past=past or "(none)", facts=self._facts(self._green, self._runs), focus=LOOK_FOR[(number - 1) % len(LOOK_FOR)],
+            steps = self._steps_for(MORE.format(goal=self.plan.goal or NO_GOAL, past=past or "(none)", facts=self._facts(self._runs), focus=LOOK_FOR[(number - 1) % len(LOOK_FOR)],
                                                 count=MAX_OWN, installed=FREE if self.free else INSTALLED), cancel)
         except Stumbled as error:
             self._nothing += 1
@@ -136,7 +144,7 @@ class Night(Worker):
                 texts.append(text)
                 fresh.append((text, check))
         if fresh:
-            fresh = self._sift(fresh, self.plan.goal or NO_GOAL, past or "(none)", self._green, cancel, best_first=True)
+            fresh = self._sift(fresh, self.plan.goal or NO_GOAL, past or "(none)", cancel, tell=False)
         added = [text for text, check in fresh if self.plan.add(text, check, own=True)]
         self._nothing = 0 if added else self._nothing + 1
         self.emit("steps")
@@ -160,13 +168,17 @@ class Night(Worker):
         return "\n".join("- [%s] %s" % ("NOW" if step["id"] == now else {DONE: "done", FAILED: "could not be done"}.get(step["state"], "later"), step["text"][:200])
                          for step in self.plan.shown())
 
-    def _judge(self, step, green, runs, said, cancel):
+    def _judge(self, step, runs, said, cancel):
         self.emit("doing", "AI กำลังตรวจทาน...")
         diff = self.workspace.current_diff()
         good, reason = verdict(self._say([{"role": "user", "content": JUDGE.format(
-            step=step["text"], check=step["check"] or "the step is done", facts=self._facts(green, runs),
+            step=step["text"], check=step["check"] or "the step is done", facts=self._facts(runs),
             did="\n".join(self._did[-25:]) or "(nothing)", claim=said[:1500] or "(nothing)",
             diff=diff if len(diff) <= MAX_DIFF else diff[:MAX_DIFF] + "\n... (cut here)")}], 700, cancel))
+        if not good:        # small models like to object: is it about what was ordered?
+            seen = self._say([{"role": "user", "content": REFEREE.format(step=step["text"], check=step["check"] or "the step is done", reason=reason, diff=diff[:MAX_DIFF])}], 300, cancel)
+            if re.search(r"\bRIGHT\W*$", seen):
+                good, reason = True, "คำค้านไม่เกี่ยวกับสิ่งที่สั่ง จึงไม่นับ: %s\n%s" % (reason, seen)
         self.emit("tool", {"text": "ตรวจทาน  " + ("ผ่าน" if good else "ยังไม่ครบ"), "ok": good, "detail": reason})
         return good, reason
 
@@ -185,7 +197,7 @@ class Night(Worker):
         rules = rules_file(self.workspace)
         first = step["text"] == REPAIR_FIRST
         if first:       # the state before the step must not count as an excuse
-            self._green, self._runs = None if self._green is None else True, None if self._runs is None else RUNS
+            self._runs = None if self._runs is None else RUNS
         facts = "What the app knows now:\n" + self._trouble if first and self._trouble else ""
         if step["tries"] and step["note"]:
             facts += "Somebody tried this step before and it was taken back: %s\nDo it in another way.\n" % step["note"][:400]
@@ -195,31 +207,32 @@ class Night(Worker):
             session, said = self._opencode(IDLE, cancel, session)
         reviewed = False
         for repair in range(MAX_REPAIRS + 2):
-            wrong, green, runs = self._wrong(cancel)
+            wrong, runs = self._wrong(cancel)
             if not wrong:
                 if not self.workspace.current_diff():
                     true, reason = self._really_there(step, said, cancel) if "ALREADY" in said.upper() and not first else (True, "")
                     if self.helper and not self._helping and not first and not (true and "ALREADY" in said.upper()):
                         self._strike(reason or "บอกว่าทำแล้ว แต่ไม่ได้แก้ไฟล์")
-                        session, said = self._opencode(REPAIR.format(problems="Nothing was changed, but the step is not in the code. " + reason), cancel, session)
+                        problem = "Nothing was changed, but the step is not in the code. " + reason
+                        session, said = self._opencode(self._next_try(problem, REPAIR.format(problems=problem)), cancel, session)
                         continue
                     if not true:
                         return False, self._line(reason) or "บอกว่ามีแล้ว แต่ไม่มีจริง"
                     return "ALREADY" in said.upper() or first, "มีอยู่แล้ว: " + self._line(said.split(":", 1)[-1]) if "ALREADY" in said.upper() else self._line(said) or "ไม่ได้ลงมือทำ"
-                good, reason = self._judge(step, green, runs, said, cancel)
+                good, reason = self._judge(step, runs, said, cancel)
                 if good:
-                    self._green, self._runs = green, runs
+                    self._runs = runs
                     return True, self._line(said)
                 self._strike("ตรวจทานไม่ผ่าน: " + reason)
                 if reviewed and (self._helping or not self.helper):
                     return False, "ตรวจทานไม่ผ่าน: " + self._line(reason)
-                reviewed, text = True, CORRECT.format(reason=reason)
+                reviewed, text = True, self._next_try(reason, CORRECT.format(reason=reason))
                 self.emit("doing", "AI กำลังแก้ตามที่ตรวจทาน...")
             elif repair >= MAX_REPAIRS:
                 return False, "ยังพัง: " + self._line(wrong)
             else:
                 self._strike("ยังพัง: " + wrong)
-                text = REPAIR.format(problems=wrong)
+                text = self._next_try(wrong, REPAIR.format(problems=wrong))
                 self.emit("doing", "AI กำลังแก้จุดที่พัง...")
             session, said = self._opencode(text, cancel, session)
         return False, "แก้หลายรอบแล้วยังไม่ผ่าน"
@@ -239,10 +252,10 @@ class Night(Worker):
         self.workspace.begin_task()
         self.plan.working(True)
         self._there, self._wanted = set(self.workspace.file_names()), self.plan.goal + " " + step["text"] + " " + step["check"]
-        before, state, tries, note, good = (self._green, self._runs), WAITING, step["tries"] + 1, step["note"], False
+        before, state, tries, note, good = self._runs, WAITING, step["tries"] + 1, step["note"], False
         if self._strike_step != step["id"]:
             self._strike_step, self._strikes = step["id"], 0
-        self._did = []
+        self._did, self._wrongs = [], []
         try:
             try:
                 good, note = self._improve(step, cancel)
@@ -254,9 +267,9 @@ class Night(Worker):
                     self._strikes = STRIKES
             if not good and self.helper and (self._strikes >= STRIKES or tries >= MAX_TRIES):
                 # The helper starts from the good state, not in the mess.
-                self._green, self._runs = before
+                self._runs = before
                 self._take_back()
-                self._did, tries = [], MAX_TRIES
+                self._did, self._wrongs, tries = [], [], MAX_TRIES
                 with self._helped(note):
                     good, note = self._improve({**step, "tries": 1, "note": note}, cancel)
         except Stumbled as error:
@@ -268,7 +281,7 @@ class Night(Worker):
             self._there = None
             paths = sorted({change.path for change in self.workspace.current_changes()}) if good else []
             if not good:
-                self._green, self._runs = before
+                self._runs = before
                 self._take_back()
             state = DONE if good else FAILED if tries >= MAX_TRIES else WAITING
             self.plan.mark(step["id"], state=state, note=note, tries=tries)
@@ -309,8 +322,8 @@ class Night(Worker):
             self._prepare(cancel)
             self.emit("notice", "ขั้นที่ผ่านจะบันทึกใน Git branch %s ของเดิมไม่ถูกแตะ" % self.branch if self.branch else
                       "โฟลเดอร์นี้ไม่ได้ใช้ Git ขั้นที่ผ่านจะอยู่ในไฟล์เลย และมีสำเนาล่าสุดที่ใช้ได้เก็บไว้ในเครื่อง")
-            self._green, tested, self._runs, shown = self._look(cancel)
-            self._trouble = self._facts(self._green, self._runs) + ("\nOutput of the tests:\n" + tested[-3000:] if self._green is False else "") + (
+            self._runs, shown = self._look(cancel)
+            self._trouble = self._facts(self._runs) + (
                 "\nOutput of the program:\n" + shown[-1500:] if self._runs == CRASH else "")
             while not self._off.is_set():
                 step = self.plan.next()
