@@ -8,7 +8,7 @@
 
 | อยากได้ | ใช้อันไหน |
 |---|---|
-| รุ่นล่าสุด ผ่านเทสต์ 167 ข้อ | `installer\Codex-AI-Offline-Setup-v0.12.0.exe` หรือหน้า Releases |
+| รุ่นล่าสุด ผ่านเทสต์ 166 ข้อ | `installer\Codex-AI-Offline-Setup-v0.12.0.exe` หรือหน้า Releases |
 | รุ่นก่อนหน้า | `installer\Codex-AI-Offline-Setup-v0.10.0.exe` |
 | โค้ดที่ผ่านเทสต์ครบ | tag `v0.12.0` |
 
