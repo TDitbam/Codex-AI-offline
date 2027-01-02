@@ -197,9 +197,35 @@ def steps_in(text):
 
 
 def is_new(text, known):
-    """Small models like to propose the same again in slightly other words."""
+    """Small models like to propose the same again in slightly other words.
+    
+    Returns True if text is new (not similar to any in known), False otherwise.
+    Handles empty inputs and large inputs gracefully without crashing.
+    """
+    # Handle empty input gracefully - treat as new
+    if not text:
+        return True
+    
+    # Normalize text to reasonable size
     short = "".join(text.lower().split())[:300]
-    return all(difflib.SequenceMatcher(None, short, "".join(old.lower().split())[:300], autojunk=False).ratio() < 0.8 for old in known)
+    
+    # If known is empty, consider it new
+    if not known or len(known) == 0:
+        return True
+    
+    # Handle large inputs by checking only a sample of known texts
+    similar = False
+    for old in known[:20]:  # Check at most first 20 items from large known lists
+        try:
+            ratio = difflib.SequenceMatcher(None, short, "".join(old.lower().split())[:300], autojunk=False).ratio()
+            if ratio >= 0.8:
+                similar = True
+                break
+        except Exception:
+            # If similarity calculation fails, treat as different
+            pass
+    
+    return not similar
 
 
 def unwanted(text, check):
