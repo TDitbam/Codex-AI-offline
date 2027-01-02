@@ -7,7 +7,8 @@ Set-Location -LiteralPath $root
 $base = Join-Path $root 'TDitbam-Streamer-Suite'
 if (-not (Test-Path -LiteralPath $base)) { $base = Join-Path (Split-Path $root) 'TDitbam-Streamer-Suite' }     # beside this project
 
-$python = @("$root\.venv\Scripts\python.exe", "$base\.venv\Scripts\python.exe") |
+# The base program first: a .venv here may only borrow its libraries, and then PyInstaller packs far too much.
+$python = @("$base\.venv\Scripts\python.exe", "$root\.venv\Scripts\python.exe") |
     Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (-not $python) { throw 'Python environment not found. See README.md.' }
 $version = & $python -c "import codex_offline; print(codex_offline.__version__)"
