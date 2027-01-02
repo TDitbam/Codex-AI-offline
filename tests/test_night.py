@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from codex_offline.core import night, opencode
+from codex_offline.core import night, night_worker, opencode
 from codex_offline.core.copies import Copy
 from codex_offline.core.ollama import CancelToken, OllamaError
 from codex_offline.core.workspace import Workspace
@@ -30,8 +30,8 @@ class Base(unittest.TestCase):
         self.plan, self.copy, self.opened = night.Plan(self.home, self.root), Copy(self.home, self.root), 0
         for where, name, value in ((opencode, "run", self.opencode), (Workspace, "run_command", lambda _self, *all: self.command(*all)), (night.Night, "_ollama", lambda _self, cancel: None),
                                    (night.Night, "_say", lambda _self, messages, length, cancel: (self.judges.append(_self.model), self.say(messages))[1]),
-                                   (night, "suggest_test", lambda w: COMMAND if (w.root / "test_app.py").is_file() else ""),
-                                   (night, "suggest_start", lambda w: START if (w.root / "app.py").is_file() else ""),
+                                   (night_worker, "suggest_test", lambda w: COMMAND if (w.root / "test_app.py").is_file() else ""),
+                                   (night_worker, "suggest_start", lambda w: START if (w.root / "app.py").is_file() else ""),
                                    (night.Night, "_wait", lambda _self, seconds, cancel: (self.waited.append(seconds), cancel.check()))):
             patch = mock.patch.object(where, name, value)
             patch.start()

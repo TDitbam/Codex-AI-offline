@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from codex_offline.core import git, night, opencode
+from codex_offline.core import git, night, night_checks, opencode
 from codex_offline.core.ollama import CancelToken, Cancelled
 from codex_offline.core.workspace import ToolError, Workspace
 
@@ -165,7 +165,7 @@ class Starting(unittest.TestCase):
         workspace = Workspace(folder.name)
         for code, expected in (("print(1)", night.RUNS), ("x = 1", night.SILENT), ("1 / 0", night.CRASH), ("input('? ')", night.RUNS), ("import sys; sys.exit(3)", night.CRASH),
                                ("print('usage: a b'); import sys; sys.exit(2)", night.RUNS), ("import time; time.sleep(60)", night.RUNS)):
-            with self.subTest(code), mock.patch.object(night, "START_SECONDS", 2):
+            with self.subTest(code), mock.patch.object(night_checks, "START_SECONDS", 2):
                 (workspace.root / "app.py").write_text(code)
                 self.assertEqual(night.try_start(workspace, START, CancelToken())[0], expected)
 

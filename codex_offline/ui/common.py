@@ -1,0 +1,13 @@
+"""Names that the parts of the backend share."""
+
+MODES = {"chat": "model", "code": "model_code", "night": "model_night"}      # mode: where its model is saved
+WEB = {"chat": "web", "code": "web_code", "night": "web_code"}      # where the switch of the web search is saved
+CONTEXT_SIZES = (8192, 16384, 32768, 65536, 131072)
+LEAST_CONTEXT = 16384       # for opencode: its own instructions are long
+PREFERRED = {"chat": ("qwen3.5:4b",), "code": ("qwen3.5:4b",), "night": ("qwen3.5:4b",)}
+HELPER = "gemma4:12b"      # steps in when the model of the night goes wrong
+MAX_ROWS = 400              # a whole night in one chat would be slow
+# What keys can do everywhere.
+KEY_ACTIONS = {"app_show": "แสดง / ซ่อนหน้าต่าง", "chat_new": "แชทใหม่", "ai_stop": "หยุด AI", "web_toggle": "ค้นเว็บ เปิด / ปิด",
+               "tts_toggle": "เสียงแจ้งเตือน เปิด / ปิด"}
+OFFLINE = "ติดต่อ Ollama ไม่ได้ กด \"เปิด Ollama\" หรือเปิดโปรแกรม Ollama เอง"

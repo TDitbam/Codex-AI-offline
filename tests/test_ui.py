@@ -12,7 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QEvent, QObject, QUrl  # noqa: E402
 
-from codex_offline.core import images, night, opencode, web  # noqa: E402
+from codex_offline.core import images, night, night_worker, opencode, web  # noqa: E402
 from codex_offline.core.store import Store  # noqa: E402
 from codex_offline.ui.app import create  # noqa: E402
 from codex_offline.ui.text import safe_markdown, segments  # noqa: E402
@@ -49,7 +49,7 @@ class Window(unittest.TestCase):
         # Whatever this PC has: the tests never start the real opencode.
         cls.patches = [mock.patch.object(opencode, "program", return_value=["x"]), mock.patch.object(opencode, "run", lambda *all, **more: cls.opencode(*all, **more)),
                        mock.patch.object(night.Night, "_ollama", lambda _self, cancel: None), mock.patch.object(night.Night, "_say", lambda *_all: "ครบ\nYES"),
-                       mock.patch.object(night, "suggest_test", return_value=""), mock.patch.object(night, "suggest_start", return_value=""),
+                       mock.patch.object(night_worker, "suggest_test", return_value=""), mock.patch.object(night_worker, "suggest_start", return_value=""),
                        mock.patch.object(images, "need", lambda: cls.need)]
         for patch in cls.patches:
             patch.start()
@@ -448,7 +448,7 @@ class Window(unittest.TestCase):
         clipboard = QGuiApplication.clipboard()
         self.backend.copyPath("a.py")
         self.assertEqual(Path(clipboard.text()), self.project / "a.py")
-        with mock.patch("codex_offline.ui.backend.popen") as started:
+        with mock.patch("codex_offline.ui.part_pictures.popen") as started:
             self.backend.showInExplorer("src")
             self.assertIn('/select,"%s"' % (self.project / "src"), started.call_args.args[0])
             started.reset_mock()
@@ -490,7 +490,7 @@ class Window(unittest.TestCase):
         self.assertNotIn("abc", self.store.settings["web_key"])
         self.backend.setWebKey("")
         self.assertFalse(self.backend.state["web_key"])
-        with mock.patch("codex_offline.ui.backend.QDesktopServices.openUrl") as opened:
+        with mock.patch("PySide6.QtGui.QDesktopServices.openUrl") as opened:
             for bad in ("file:///c:/windows/notepad.exe", "javascript:x", "ms-settings:"):
                 self.backend.openLink(bad)
             opened.assert_not_called()
@@ -569,7 +569,7 @@ class Window(unittest.TestCase):
             self.assertTrue(unloaded)       # the chat model makes room first
             self.wait(lambda: (shown := self.inside(self.window.contentItem(), "picture")) is not None and shown.property("paintedWidth") > 0)
             path, saved = self.backend.messages.rows[1]["detail"], self.backend.state["session"]
-            with mock.patch("codex_offline.ui.backend.os.startfile", create=True) as opened:
+            with mock.patch("os.startfile", create=True) as opened:
                 self.backend.openPicture("C:/Windows/notepad.exe")
                 self.backend.openPicture(str(self.project / "a.py"))
                 opened.assert_not_called()
@@ -634,7 +634,7 @@ class Window(unittest.TestCase):
                 self.assertEqual(state(), expected)
         self.assertIn("99.0.0", self.item("updateNote").property("text"))
         self.assertIn("มีรุ่นใหม่", self.item("sidebarVersion").property("text"))
-        with mock.patch("codex_offline.ui.backend.QDesktopServices.openUrl") as opened:
+        with mock.patch("PySide6.QtGui.QDesktopServices.openUrl") as opened:
             button.clicked.emit()
             self.assertEqual(opened.call_args.args[0].toString(), update.PAGE + "/tag/v99.0.0")
         self.backend._update(update="", update_note="")
@@ -644,7 +644,7 @@ class Window(unittest.TestCase):
         from PySide6.QtGui import QGuiApplication
         from codex_offline.ui import tray as module
         with mock.patch.object(module.QSystemTrayIcon, "isSystemTrayAvailable", return_value=True), mock.patch.object(module.QSystemTrayIcon, "showMessage") as told, \
-                mock.patch("codex_offline.ui.backend.QGuiApplication.quit") as leave:
+                mock.patch("PySide6.QtGui.QGuiApplication.quit") as leave:
             tray = module.Tray(self.backend, self.window)
             try:
                 self.window.close()
@@ -750,7 +750,7 @@ class Window(unittest.TestCase):
         self.backend.setTts("", True, False)
         self.assertEqual(state(), (["work", "ollama", "app"], []))
         self.assertIn("3/3", self.item("ttsButton").property("label"))
-        with mock.patch("codex_offline.ui.backend.find_cable", return_value=None):
+        with mock.patch("codex_offline.ui.part_app.find_cable", return_value=None):
             self.backend.setTts("app", True, True)
         self.backend.setTts("work", False, False)
         self.assertEqual(state(), (["ollama", "app"], ["app"]))
@@ -764,8 +764,8 @@ class Window(unittest.TestCase):
         switch = self.item("adminSwitch")
 
         def toggle(on, allowed=True):
-            with mock.patch("codex_offline.ui.backend.start_as_admin", return_value=allowed) as start, \
-                    mock.patch("codex_offline.ui.backend.QGuiApplication.quit") as leave:
+            with mock.patch("codex_offline.ui.part_app.start_as_admin", return_value=allowed) as start, \
+                    mock.patch("PySide6.QtGui.QGuiApplication.quit") as leave:
                 switch.setProperty("checked", on)
                 switch.toggled.emit()
             return start.call_count, leave.call_count, self.store.settings["run_as_admin"], switch.property("checked")

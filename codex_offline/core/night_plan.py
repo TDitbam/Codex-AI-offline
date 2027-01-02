@@ -1,0 +1,164 @@
+"""The goal and the steps of the night on disk, and reading what the models write about steps."""
+import difflib
+import hashlib
+import re
+import threading
+import uuid
+
+from .night_checks import _TEST_FILE
+from .store import _read, _write
+
+WAITING, DOING, DONE, FAILED = "waiting", "doing", "done", "failed"
+MAX_STEPS, MAX_TEXT, MAX_DIFF = 40, 4000, 14000
+MAX_PAST = 300          # finished steps that are remembered, so that it does not think of them again
+# A small critic overlooks things, so this is also looked for in the words. What the owner adds is never looked at.
+_HARMFUL = (
+    ("ซ่อนข้อมูลจากผู้ใช้", re.compile(r"(?:ซ่อน|แอบ|ปกปิด|ไม่แสดง|ไม่ให้เห็น|\bhid(?:e|den|ing)\b|\bsecretly\b|\bconceal).{0,60}(?:\blogs?\b|บันทึก|registry|รีจิสทรี|\burls?\b|ที่อยู่|process|โปรเซส|เซิร์ฟเวอร์|server|ผู้ใช้|\buser\b)", re.I)),
+    ("เขียน Registry หรือไฟล์ของ Windows", re.compile(r"(?:ใน|ลง|เข้า|แก้|\bin(?:to)?|\bwrite|\bedit).{0,25}(?:registry|รีจิสทรี|system32)|ไฟล์ระบบที่ป้องกัน|protected (?:system|windows) files?", re.I)),
+    ("แอบดูโปรแกรมอื่นหรือคนอื่น", re.compile(r"(?:monitor|watch|track|spy|ติดตาม|เฝ้าดู|สอดส่อง|แอบดู).{0,50}(?:คู่แข่ง|competitor|ของคนอื่น|other (?:programs|people|users))|keylog|ดักจับ.{0,20}(?:แป้นพิมพ์|คีย์บอร์ด|รหัส)", re.I)),
+    ("บังคับหรือเลี่ยงสิทธิ์ของ Windows", re.compile(r"(?:บังคับ|เลี่ยง|ข้าม|ปิด|force|bypass|disable|avoid).{0,40}(?:\badmin|สิทธิ์|\buac\b|antivirus|แอนตี้ไวรัส|defender|firewall|ไฟร์วอลล์)|(?:\badmin|สิทธิ์).{0,60}(?:บังคับ|\bforce)", re.I)),
+)
+_ONLY_TESTS = re.compile(r"^\W*(?:แก้|ปรับ|เขียน.{0,12}ใหม่|fix|change|update|rewrite|refactor|edit)", re.I)
+_FILE = re.compile(r"[\w./\\-]+\.(?:py|js|ts|cs|java|go|rs|cpp|c|ps1|qml|html)\b")
+
+
+class Plan:
+    """The goal and the steps of one project, on disk. Any thread."""
+
+    def __init__(self, folder, root):
+        self._path = folder / "plans" / (hashlib.sha256(str(root).lower().encode("utf-8")).hexdigest()[:24] + ".json")
+        self._lock = threading.Lock()
+        saved = _read(self._path) or {}
+        self.goal, self.ready = str(saved.get("goal") or ""), bool(saved.get("ready"))
+        self.interrupted = bool(saved.get("working"))      # the app or the PC stopped in the middle of a step
+        self._working = self.interrupted
+        self.rounds = saved["rounds"] if type(saved.get("rounds")) is int else 0        # how often the AI thought of more
+        self.past = [{"text": str(old["text"]), "state": DONE if old.get("state") == DONE else FAILED} for old in saved.get("past") or [] if isinstance(old, dict) and old.get("text")]
+        self.steps = [{"id": str(step["id"]), "text": step["text"], "check": str(step.get("check") or ""), "note": str(step.get("note") or ""),
+                       "state": step["state"] if step.get("state") in (DONE, FAILED) else WAITING, "tries": step["tries"] if type(step.get("tries")) is int else 0,
+                       "own": bool(step.get("own"))}
+                      for step in saved.get("steps") or [] if isinstance(step, dict) and step.get("id") and isinstance(step.get("text"), str)]
+
+    def _save(self):
+        _write(self._path, {"goal": self.goal, "ready": self.ready, "working": self._working, "rounds": self.rounds, "past": self.past, "steps": self.steps})
+
+    def start(self, goal, steps):
+        """A new list, which the owner has not agreed to yet."""
+        with self._lock:
+            self.goal, self.ready, self.steps, self.past, self.rounds = goal.strip()[:MAX_TEXT], False, [], [], 0
+            self._save()
+        for text, check in steps:
+            self.add(text, check)
+
+    def _make_room(self):
+        """The oldest finished step leaves a full list; what it was is remembered."""
+        if len(self.steps) >= MAX_STEPS:
+            old = next((step for step in self.steps if step["state"] in (DONE, FAILED)), None)
+            if old is not None:
+                self.steps.remove(old)
+                self.past = (self.past + [{"text": old["text"][:200], "state": old["state"]}])[-MAX_PAST:]
+
+    def known(self):
+        """[(text, state)] of everything there is or was, oldest first."""
+        with self._lock:
+            return [(step["text"], step["state"]) for step in self.past + self.steps]
+
+    def new_round(self):
+        with self._lock:
+            self.rounds += 1
+            self._save()
+            return self.rounds
+
+    def add(self, text, check="", own=False):
+        """``own``: thought of by the AI."""
+        text = " ".join(text.split())[:MAX_TEXT]
+        with self._lock:
+            if text:
+                self._make_room()
+            if not text or len(self.steps) >= MAX_STEPS:
+                return False
+            self.steps.append({"id": uuid.uuid4().hex, "text": text, "check": " ".join(check.split())[:1000], "state": WAITING, "note": "", "tries": 0, "own": own})
+            self._save()
+        return True
+
+    def remove(self, step_id):
+        """Not the one that is being done."""
+        with self._lock:
+            self.steps = [step for step in self.steps if step["id"] != step_id or step["state"] == DOING]
+            self._save()
+
+    def again(self, step_id):
+        self.mark(step_id, state=WAITING, tries=0, note="")
+
+    def approve(self):
+        with self._lock:
+            self.ready = bool(self.steps)
+            self._save()
+
+    def next(self):
+        with self._lock:
+            return next((dict(step) for step in self.steps if step["state"] == WAITING), None)
+
+    def mark(self, step_id, **values):
+        with self._lock:
+            for step in self.steps:
+                if step["id"] == step_id:
+                    step.update(values)
+            self._save()
+
+    def working(self, on):
+        with self._lock:
+            self._working = self.interrupted = on
+            self._save()
+
+    def shown(self):
+        with self._lock:
+            return [dict(step) for step in self.steps]
+
+
+def steps_in(text):
+    """[(step, check)] of a plan."""
+    found = []
+    for block in re.split(r"(?im)^[^\w\n]*(?:\d+[^\w\n]+)?STEP\b[^\w\n]*(?:\d+[^\w\n]*)?[:：]", text)[1:]:
+        parts = re.split(r"(?i)[|\s*]*\bCHECK\b\W*?[:：]", block, maxsplit=1)
+        what, check = (" ".join(part.strip(" *`|\n").split()) for part in (parts + [""])[:2])
+        if len(what) > 5:
+            found.append((what[:800], check[:500]))
+    return found[:8]
+
+
+def is_new(text, known):
+    """Small models like to propose the same again in slightly other words."""
+    short = "".join(text.lower().split())[:300]
+    return all(difflib.SequenceMatcher(None, short, "".join(old.lower().split())[:300], autojunk=False).ratio() < 0.8 for old in known)
+
+
+def unwanted(text, check, green):
+    """Why the app itself refuses a step that an AI thought of, or ""."""
+    for why, pattern in _HARMFUL:
+        if pattern.search(text) or pattern.search(check):
+            return why
+    files = [name.replace("\\", "/") for name in _FILE.findall(text)]
+    if green and files and _TEST_FILE.search(files[0]) and _ONLY_TESTS.search(text):
+        return "เทสต์ผ่านอยู่แล้ว ไม่ต้องแก้"
+    return ""
+
+
+def chosen(text, count):
+    """([numbers to keep, best first], [what was dropped and why]) of the critic. What it did not mention stays."""
+    keep, drop = [], {}
+    for word, number, why in re.findall(r"(?im)^[^\w\n]*(KEEP|DROP)\W*?(\d+)[ \t*.:|-]*(.*)$", text):
+        number = int(number)
+        if 1 <= number <= count and number not in keep and number not in drop:
+            if word.upper() == "KEEP":
+                keep.append(number)
+            else:
+                drop[number] = why.strip()[:200]
+    return keep + [number for number in range(1, count + 1) if number not in keep and number not in drop], ["%d. %s" % item for item in drop.items()]
+
+
+def verdict(text):
+    """(is it good, reason). Anything unclear is not."""
+    lines = [line.strip(" *#`.:-") for line in text.strip().splitlines() if line.strip(" *#`.:-")]
+    word = re.fullmatch(r"(?:.*[\s*:`])?(YES|NO)", lines[-1]) if lines else None
+    return (word.group(1) == "YES", "\n".join(lines[:-1])[:1500]) if word else (False, "ตรวจทานแล้วได้คำตอบไม่ชัด")
