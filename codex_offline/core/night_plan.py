@@ -32,7 +32,8 @@ class Plan:
         self.goal, self.ready = str(saved.get("goal") or ""), bool(saved.get("ready"))
         self.interrupted = bool(saved.get("working"))      # the app or the PC stopped in the middle of a step
         self._working = self.interrupted
-        self.rounds = saved["rounds"] if type(saved.get("rounds")) is int else 0        # how often the AI thought of more
+        self.rounds = saved["rounds"] if type(saved.get("rounds")) is int else 0        # how often the AI thought of more, max 12 rounds
+        self.MAX_ROUNDS = 12  # maximum number of rounds for auto-summary generation
         self.past = [{"text": str(old["text"]), "state": DONE if old.get("state") == DONE else FAILED} for old in saved.get("past") or [] if isinstance(old, dict) and old.get("text")]
         self.steps = [{"id": str(step["id"]), "text": step["text"], "check": str(step.get("check") or ""), "note": str(step.get("note") or ""),
                        "state": step["state"] if step.get("state") in (DONE, FAILED) else WAITING, "tries": step["tries"] if type(step.get("tries")) is int else 0,
@@ -65,9 +66,41 @@ class Plan:
 
     def new_round(self):
         with self._lock:
+            if self.rounds >= self.MAX_ROUNDS:
+                return False  # Maximum rounds reached
             self.rounds += 1
             self._save()
             return self.rounds
+
+    def summary(self, only_done=False):
+        """Show summary of all goals and steps with completion status. Returns list of (goal_text, completed_count, total_steps)."""
+        with self._lock:
+            goals = []
+            for step in self.steps:
+                goal = " ".join(step["text"].split())
+                if not only_done or step["state"] in (DONE, FAILED):
+                    goals.append({
+                        "text": goal[:100],
+                        "completed": bool(step["state"] == DONE),
+                        "total": 1 + sum(1 for s in self.past if " " in s.get("text", "") and goal[:20] in (" ".join(s["text"].split()))[:80])
+                    })
+            completed = sum(1 for step in self.steps if step["state"] == DONE)
+            total = len(self.steps) + len(self.past)
+            return {
+                "goal": self.goal,
+                "total_steps": total,
+                "completed": completed,
+                "remaining": total - completed,
+                "rounds": self.rounds,
+                "goals_detail": goals[:5]  # first 5 detailed goals
+            }
+
+    def pause(self):
+        """Temporarily pause the night plan without stopping."""
+        with self._lock:
+            paused = True
+            self._save()
+            return paused
 
     def add(self, text, check="", own=False):
         """``own``: thought of by the AI."""
