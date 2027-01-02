@@ -816,7 +816,8 @@ class Backend(QObject):
 
     @Slot(str)
     def deleteSession(self, session_id):
-        if self._state["busy"]:
+        """Also while the AI works, but not the chat it writes in."""
+        if self._state["busy"] and self.session and self.session["id"] == session_id:
             return
         self.store.delete_session(session_id)
         if self.session and self.session["id"] == session_id:

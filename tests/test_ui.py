@@ -194,6 +194,31 @@ class Window(unittest.TestCase):
         self.backend.deleteSession(saved)
         self.assertNotIn(saved, [row["id"] for row in self.backend.sessions.rows])
 
+    def test_delete_button(self):
+        self.mode("chat")
+        for row in list(self.backend.sessions.rows):
+            self.backend.deleteSession(row["id"])
+        self.ask({"text": "หนึ่ง"}, text="เก่า")
+        self.idle()
+        old = self.backend.state["session"]
+        self.app.processEvents()
+        self.assertTrue(self.inside(self.window.contentItem(), "deleteChat").property("visible"))       # without the mouse over it
+        self.backend.newChat()
+        self.ask({"text": "ครึ่ง", "hang": True}, text="ใหม่")
+        self.wait(lambda: len(self.backend.sessions.rows) == 2)
+        now = self.backend.state["session"]
+        self.backend.deleteSession(now)         # the AI writes in it
+        self.assertEqual(len(self.backend.sessions.rows), 2)
+        self.backend.deleteSession(old)
+        self.assertEqual([row["id"] for row in self.backend.sessions.rows], [now])
+        self.backend.stop()
+        self.idle()
+        self.app.processEvents()
+        self.click("deleteChat")
+        self.assertEqual(len(self.backend.sessions.rows), 1)        # asks first
+        self.click("deleteChat")
+        self.assertEqual(self.backend.sessions.rows, [])
+
     def test_stop_while_it_answers(self):
         self.mode("chat")
         self.ask({"text": "ครึ่ง", "hang": True})

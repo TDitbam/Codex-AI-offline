@@ -94,7 +94,8 @@ Rectangle {
                 }
                 AppButton {
                     id: remove
-                    visible: over.hovered && !side.s.busy
+                    objectName: "deleteChat"
+                    visible: !side.s.busy || chat.id !== side.s.session     // not the one the AI writes in
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     implicitWidth: contentItem.implicitWidth + 16
@@ -102,6 +103,8 @@ Rectangle {
                     font.pixelSize: Theme.smallSize
                     kind: chat.sure ? "danger" : "ghost"
                     label: chat.sure ? "ลบถาวร" : "ลบ"
+                    opacity: over.hovered || chat.sure ? 1 : 0.6
+                    Accessible.name: label + " " + chat.title
                     onClicked: if (chat.sure) Backend.deleteSession(chat.id); else chat.sure = true
                 }
             }
