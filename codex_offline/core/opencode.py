@@ -157,6 +157,8 @@ def row(part, root):
         text, detail = "run_command  " + str(given.get("command") or ""), state.get("output")
     elif name == NAME + "_delete_files":
         text, detail = "ลบไฟล์  " + ", ".join(map(str, given.get("paths") or [])), state.get("output")
+    elif name == NAME + "_system_status":
+        text, detail = ("ดูเครื่อง  %s %s" % (given.get("about") or "programs", given.get("name") or "")).strip(), state.get("output")
     elif name == NAME + "_stop_program":
         text, detail = "ปิดโปรแกรม  " + str(given.get("program") or "(ดูว่ามีอะไรเปิดอยู่)"), state.get("output")
     elif name.startswith(NAME + "_"):
@@ -187,7 +189,7 @@ def run(question, root, model, num_ctx, think, home, emit, cancel, session="", l
     group = Group()
     try:
         home = Path(home)
-        tools, hint = Deleter(Workspace(root), home / "deleted").tools() + Stopper(group, free, [pid for pid in [getattr(getattr(server, "process", None), "pid", 0)] if pid]).tools(), (FREE_HINT if free else HINT).format(name=NAME)
+        tools, hint = Deleter(Workspace(root), home / "deleted").tools() + Stopper(group, free, [pid for pid in [getattr(getattr(server, "process", None), "pid", 0)] if pid], root).tools(), (FREE_HINT if free else HINT).format(name=NAME)
         if web is not None:
             tools, hint = tools + web.tools(), hint + web.code_hint(NAME + "_", free)
         lent = ToolServer(tools, hint, cancel)

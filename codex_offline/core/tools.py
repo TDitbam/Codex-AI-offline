@@ -4,6 +4,7 @@ delete_files: deleting with a command is refused, because nothing could bring th
 only reaches files of the project and keeps them in a folder of the app for a month.
 stop_program: ending a program with a command is refused too. "taskkill" by name also hits this app and
 other programs of the user; this one knows what the job started itself.
+system_status: looks at programs, load and services, see system.py; it changes nothing.
 web_search and open_page of web.py, when the user allows it: opencode and the commands it starts stay cut
 off from the internet, and these have rules: public addresses, and only ones from a search or the owner.
 """
@@ -20,6 +21,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .. import __version__
+from . import system
 from .chat import tool_of
 from .ollama import Cancelled
 from .workspace import ToolError
@@ -35,9 +37,12 @@ DELETE_TOOL = tool_of("delete_files", "Delete files or folders of the project. C
 DELETE_TOOL["function"]["parameters"]["properties"]["paths"]["items"] = {"type": "string"}
 STOP_TOOL = tool_of("stop_program", "End a program that you started, for example a window that stays open. Commands such as taskkill and Stop-Process are refused, so use this. "
                     "Without a name it lists what runs.", [], program=("string", "Its name such as python.exe, or its process id"))
+STATUS_TOOL = tool_of("system_status", "Look at this PC: running programs with their load, which of them hang, processor, memory, graphics card, disk, or the services of Windows. It changes nothing.", [],
+                      about=("string", "programs (default), machine or services"), name=("string", "Only programs or services with this in their name, or one process id"))
 SHELLS = {"powershell.exe", "pwsh.exe", "cmd.exe", "conhost.exe", "openconsole.exe"}
 STOP_HINT = """To end a program that you started, for example a window, use the tool {name}_stop_program with its name or process id. taskkill, Stop-Process and kill are always refused; do not try them.
 A program with a window does not end by itself: start it only when you must, and end it with that tool. To test it, call its functions instead.
+When a program seems to hang, look first with {name}_system_status: no load and no answer means that it waits for something, full load means an endless loop. Find the cause in the code and repair it, then end the program and start it again. Do not end programs that you did not start only because they are busy.
 """
 HINT = """Commands already run in the project folder: do not use cd.
 To delete files use the tool {name}_delete_files. The commands del, rm, rmdir and Remove-Item are always refused; do not try them.
@@ -143,12 +148,22 @@ class Deleter:
 class Stopper:
     """Ends programs of the running job. ``group``: a process.Group; ``free``: others too, when their id is given."""
 
-    def __init__(self, group, free=False, protected=()):
+    def __init__(self, group, free=False, protected=(), root="."):
         # The launcher of a virtual environment is the parent of this app and takes it along.
+        self.root = root
         self.group, self.free, self.protected = group, free, {os.getpid(), os.getppid(), *protected}
 
     def tools(self):
-        return [(STOP_TOOL, self.stop)]
+        return [(STOP_TOOL, self.stop), (STATUS_TOOL, self.status)]
+
+    def status(self, arguments, cancel):
+        about, name = str(arguments.get("about") or "programs").strip().lower(), str(arguments.get("name") or "")
+        if about.startswith("machine"):
+            return system.machine(self.root, cancel)
+        if about.startswith("service"):
+            found = [row for row in system.services(cancel) if name.lower() in (row["name"] + " " + row["title"]).lower()]
+            return "\n".join("%s (%s): %s" % (row["name"], row["title"], row["state"]) for row in found[:60]) or "No such service."
+        return system.table(system.programs(cancel), self._running(), name)
 
     def _running(self):
         return {pid: name for pid, name in self.group.programs().items() if pid not in self.protected and name.lower() != "opencode.exe"}
@@ -165,6 +180,8 @@ class Stopper:
                 raise ToolError("This is the app you work in. It must go on.")
             if pid not in running and not self.free:
                 raise ToolError("You did not start %d, so it stays. You started and it still runs: %s" % (pid, shown))
+            if pid not in running and system.is_windows(self.group.name_of(pid) or "system"):       # no name: Windows does not even show it
+                raise ToolError("%d belongs to Windows and cannot be ended." % pid)
             # The id of a shell stands for what it started, and that often has lost its parent.
             wanted = [pid] + ([other for other, name in running.items() if name.lower() not in SHELLS] if running.get(pid, "").lower() in SHELLS else [])
         else:

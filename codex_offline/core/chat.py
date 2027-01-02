@@ -32,7 +32,7 @@ Summary of the earlier part of this conversation:
 SUMMARISE = """Summarise this conversation between a user and an assistant, so that the assistant can go on without it. Write in the user's language, at most 25 short lines: what the user wants, facts and decisions, what is still open. Only facts from the conversation. No greeting."""
 
 
-def tool_of(name, description, required, **properties):
+def tool_of(name, description, required, /, **properties):
     return {"type": "function", "function": {"name": name, "description": description, "parameters": {
         "type": "object", "required": required,
         "properties": {key: {"type": kind, "description": text} for key, (kind, text) in properties.items()}}}}

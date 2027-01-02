@@ -68,7 +68,8 @@
 
 - หนึ่งข้อความคือหนึ่งงานของ opencode รุ่น 2.7.0 (เก็บที่ `%USERPROFILE%\Codex-AI-models` ตรวจ SHA-256) แชทเดียวกันจำงานก่อนหน้าได้
 - โปรแกรมเปิด Ollama แยกให้ opencode ด้วย Context 16K ถึง 32K เพราะค่าเริ่มต้นของ Ollama ใหญ่จนล้นการ์ดจอ
-- `core/tools.py` เปิดเซิร์ฟเวอร์ MCP ในเครื่องให้ opencode ระหว่างทำงาน มี `delete_files` กับ `stop_program` เสมอ และ `web_search` กับ `open_page` เมื่อเปิดค้นเว็บ ไฟล์ที่ลบย้ายไป `%APPDATA%\Codex-AI-offline\opencode\deleted` เก็บ 30 วัน
+- `core/tools.py` เปิดเซิร์ฟเวอร์ MCP ในเครื่องให้ opencode ระหว่างทำงาน มี `delete_files`, `stop_program` และ `system_status` เสมอ และ `web_search` กับ `open_page` เมื่อเปิดค้นเว็บ ไฟล์ที่ลบย้ายไป `%APPDATA%\Codex-AI-offline\opencode\deleted` เก็บ 30 วัน
+- `system_status` (`core/system.py`) ให้ AI ดูโปรแกรมที่เปิดอยู่ ตัวที่ค้าง (หน้าต่างไม่ตอบสนอง) CPU แรม การ์ดจอ NVIDIA ดิสก์ และ Service ดูได้อย่างเดียว ไม่ส่งชื่อหน้าต่างให้ AI `stop_program` ปิดโปรเซสของ Windows ไม่ได้ทุกกรณี
 - สวิตช์ **ไม่จำกัด AI** (`free` ปิดไว้ตั้งแต่แรก อยู่ในหน้าตั้งค่า) ตัดข้อห้ามข้อถัดไปและพร็อกซีตายออก ยกเว้น `taskkill`, `Stop-Process` และ `kill` ที่ยังให้ใช้ `stop_program` แทน เพราะการปิดตามชื่อเคยปิด Codex AI ไปด้วย (เปิดไม่จำกัดแล้วปิดโปรแกรมอื่นได้ด้วยเลข PID) การตรวจงาน การย้อนไฟล์ในโปรเจกต์ และการรันเทสต์ยังทำงาน
 - ห้าม opencode: ใช้คำสั่งลบ เปลี่ยน Git ออกนอกโปรเจกต์ และต่อเน็ต (พร็อกซีตาย) กฎดูจากข้อความคำสั่ง จึงกันโปรแกรมที่ AI เขียนเองไม่ได้ทั้งหมด
 - โปรแกรมเทียบไฟล์ก่อนและหลัง จึงมีปุ่ม **ย้อนงานล่าสุด** แม้กดหยุดกลางงาน ไฟล์ที่ผู้ใช้แก้ต่อแล้วจะไม่ถูกทับ
@@ -180,6 +181,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `create_image` | แชทปกติ | prompt, shape | Make a new picture and show it to the user. Not for sexual pictures or for fakes of real people. |
 | `delete_files` | เขียนโค้ด | paths | Delete files or folders of the project. Commands such as del, rm and Remove-Item are refused, so use this. |
 | `stop_program` | เขียนโค้ด | program | End a program that you started, for example a window that stays open. Commands such as taskkill and Stop-Process are refused, so use this. Without a name it lists what runs. |
+| `system_status` | เขียนโค้ด | about, name | Look at this PC: running programs with their load, which of them hang, processor, memory, graphics card, disk, or the services of Windows. It changes nothing. |
 
 ## ภาคผนวก ข. ค่าเริ่มต้นใน settings.json
 
@@ -243,6 +245,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `codex_offline/core/project.py` | What a project tells the AI: its rules file, and a guess of how it is tested and started. | rules_file, create_rules, suggest_test, suggest_start |
 | `codex_offline/core/single.py` | One running copy for each data folder: a second start only brings the first window back. | Single |
 | `codex_offline/core/store.py` | Settings and saved chats: JSON files in %APPDATA%\Codex-AI-offline. | data_dir, Store, new_session |
+| `codex_offline/core/system.py` | What runs on this PC and how busy it is, for the AI that writes code. It only looks; nothing is changed here. | programs, services, machine, table, is_windows |
 | `codex_offline/core/tools.py` | What the app lends opencode while it works: a small MCP server on this PC only. | Deleter, Stopper, ToolServer |
 | `codex_offline/core/update.py` | Asks GitHub whether a newer version was released. It never downloads or installs anything. | number, newest, is_newer |
 | `codex_offline/core/voice.py` | System TTS: short spoken notices, so the user need not watch the window. | find_cable, play, Voice |
