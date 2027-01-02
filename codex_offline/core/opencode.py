@@ -209,7 +209,7 @@ def run(question, root, model, num_ctx, think, home, emit, cancel, session="", l
         arguments = start + ["run", "--standalone", "--auto", "--format", "json", "--model", "ollama/" + model] + (["--session", session] if session else [])
         answer, problem, started, last, ended = "", "", time.monotonic(), [time.monotonic()], []
         with open(home / "last.log", "wb") as errors:
-            process = popen(arguments + ["--", question], {**env, "PYTHONUTF8": "1"}, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors, **NO_WINDOW)
+            process = popen(arguments + ["--", question], {**env, "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1"}, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors, **NO_WINDOW)
             group.add(process)
 
             def stop():

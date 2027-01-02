@@ -252,7 +252,8 @@ class Workspace:
             arguments, extra = ["sh", "-c", command], {"start_new_session": True}
         # A file instead of a pipe: a program left running cannot block reading.
         with tempfile.TemporaryFile() as output:
-            process = popen(arguments, {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", **environment()}, cwd=self.root,
+            # No .pyc files: after two edits in one second Python may still run the code from before them.
+            process = popen(arguments, {"PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", **environment()}, cwd=self.root,
                             stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT, **extra)
             deadline, note = time.monotonic() + timeout, ""
             while process.poll() is None:

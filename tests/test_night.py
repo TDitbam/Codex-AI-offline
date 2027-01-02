@@ -1,4 +1,5 @@
 """The night without opencode and Ollama: both are replaced, Git, the tests and the program are real."""
+import os
 import subprocess
 import sys
 import tempfile
@@ -37,7 +38,8 @@ class Base(unittest.TestCase):
             self.addCleanup(patch.stop)
 
     def command(self, command, cancel=None, timeout=0):
-        done = subprocess.run([sys.executable, *command.split('" ', 1)[1].split()], cwd=self.root, capture_output=True, text=True, encoding="utf-8", timeout=20)
+        done = subprocess.run([sys.executable, *command.split('" ', 1)[1].split()], cwd=self.root, capture_output=True, text=True, encoding="utf-8", timeout=20,
+                              env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
         return done.returncode, (done.stdout + done.stderr).strip()
 
     def say(self, messages):
@@ -157,6 +159,8 @@ class Steps(Base):
         self.go(self.write("test_app.py", "import unittest\n"), self.write("test_app.py", TEST + "\n\nx = 1\n"), jobs=["ก"])
         self.assertIn("lost tests: put them back: test_one", self.asked[1])
         self.assertEqual(self.states(), [night.DONE])
+        self.go(self.write("test_app.py", TEST.replace("self.assertEqual(app.one(), 1)", "app.one()")), self.write("test_app.py", TEST + "\n\nx = 3\n"), jobs=["ค"])
+        self.assertIn("checks less than before", self.asked[-1])
         # As many as before, but one was replaced.
         self.go(self.write("test_app.py", TEST.replace("test_one", "test_other")), self.write("test_app.py", TEST + "\n\nx = 2\n"), jobs=["ข"])
         self.assertIn("test_one", self.asked[-1])

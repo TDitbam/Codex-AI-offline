@@ -45,6 +45,7 @@ CRASH, SILENT, RUNS = 0, 1, 2
 _STATES = {CRASH: "it CRASHES when it is started", SILENT: "it ends at once and shows nothing", RUNS: "it starts and runs"}
 _TEST_FILE = re.compile(r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*$|[._-](test|spec)\.[^/]+$|(^|/)conftest\.py$", re.I)
 _ONE_TEST = re.compile(r"^\s*(?:async\s+)?(?:def\s+test|func\s+Test|(?:it|test)\s*[(.]|#\[test\]|@Test\b|\[(?:Fact|Test|TestMethod|Theory)\b)", re.M)
+_ASSERT = re.compile(r"\bassert\w*\b|\bexpect\s*\(|\bt\.(?:Error|Fatal)", re.I)
 _SKIP = re.compile(r"\bskip|xfail|\b(?:it|test|describe)\.only\b|\bxit\(|#\[ignore", re.I)
 _RULES = {"codex.md", "agents.md", "claude.md"}
 # Files small models leave behind when they try something.
@@ -362,6 +363,8 @@ def weakened(workspace):
             gone = [name for name in re.findall(r"\bdef (test\w*)", old) if name not in re.findall(r"\bdef (test\w*)", new)]
             if gone or len(_ONE_TEST.findall(new)) < len(_ONE_TEST.findall(old)):
                 found.append("%s lost tests: put them back%s." % (path, ": " + ", ".join(gone[:10]) if gone else ""))
+            elif len(_ASSERT.findall(new)) < len(_ASSERT.findall(old)):
+                found.append("%s checks less than before: put the removed assertions back and repair the program instead. If the test itself is wrong, leave it and say so." % path)
             if len(_SKIP.findall(new)) > len(_SKIP.findall(old)):
                 found.append("%s skips tests now: do not skip them." % path)
     return found

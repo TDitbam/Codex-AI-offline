@@ -161,6 +161,12 @@ class Project(Base):
                 self.write(name, text.encode())
             self.assertEqual(suggest_start(self.ws), expected)
 
+    def test_edits_within_one_second_are_seen(self):
+        for number in range(1, 5):
+            (self.root / "value.py").write_text("x = %d\n" % number)
+            code, output = self.ws.run_command('& "%s" -c "import value; print(value.x)"' % sys.executable)
+            self.assertEqual((code, output), (0, str(number)))
+
     def test_project_with_its_own_python(self):
         from codex_offline.core.project import about_itself, suggest_test
         (self.root / ".venv/Scripts").mkdir(parents=True)
