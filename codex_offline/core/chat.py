@@ -4,6 +4,7 @@ It sees no project and changes nothing. Work on code is done by opencode, see op
 """
 import base64
 import json
+import re
 from pathlib import Path
 
 from .ollama import Cancelled, OllamaError
@@ -19,7 +20,7 @@ Reply in the language the user writes in (Thai by default), in simple words. Be 
 {summary}"""
 NO_WEB = """- You have no internet and do not know the news. Say so when it matters. The user can turn on "ค้นเว็บ" at the top.
 """
-DRAW = """- When the user wants a picture, call create_image. Describe the picture yourself in English, in detail. After it is made, say one short sentence; the user already sees the picture. You cannot change an existing picture, only make a new one.
+DRAW = """- When the user wants a picture, call create_image. Describe the picture yourself in English, in detail. After it is made, say one short sentence; the user already sees the picture. You cannot change an existing picture, only make a new one. Really call the tool: never write the call as text, and never say that a picture was made before the tool said so.
 """
 CANNOT_DRAW = """- You cannot make pictures now. If the user wants one, tell them to press the button "สร้างภาพ" at the top.
 """
@@ -103,8 +104,31 @@ def arguments_of(call):
     return arguments
 
 
+
+def written_call(text, tools):
+    """A call that the model wrote as text instead of making it: {"action": "create_image", ...}. None when there is none.
+
+    Such text is often not even correct JSON, so only the values that the tool knows are picked out.
+    """
+    names = "|".join(re.escape(tool["function"]["name"]) for tool in tools)
+    found = re.search(r"""["'](?:action|name|tool|tool_name|function)["']\s*:\s*["'](%s)["']|^\s*(?:```\w*\s*)?(?:call:)?(%s)\s*[({]""" % (names, names), text, re.M) if names else None
+    if not found:
+        return None
+    name = found.group(1) or found.group(2)
+    about = next(tool["function"]["parameters"] for tool in tools if tool["function"]["name"] == name)
+    arguments = {}
+    for key in about["properties"]:
+        value = re.search(r"""["']?\b%s\b\\?["']?\s*[:=]\s*(?:\\?"((?:[^"\\]|\\[^"])*)\\?"|'([^']*)'|(\d+))""" % re.escape(key), text[found.start():])
+        if value:
+            arguments[key] = next(part for part in value.groups() if part is not None).replace("\\n", " ").strip()
+    if any(not arguments.get(key) for key in about["required"]):
+        return None
+    return {"function": {"name": name, "arguments": arguments}}
+
+
 class Chat:
-    """Runs one question on a worker thread. ``emit(kind, value)``: text, thinking, tool, picture, stats, notice, summary.
+    """Runs one question on a worker thread. ``emit(kind, value)``: text, thinking, tool, picture, stats, notice, summary,
+    retract (the text of this answer was no answer).
 
     ``draw(prompt, shape, cancel)`` makes a picture and returns its path; None when that is not possible.
     """
@@ -150,6 +174,11 @@ class Chat:
                 if partial:  # keep what the user saw
                     history.append({"role": "assistant", "content": "".join(partial)})
                 raise
+            if tools and number < MAX_ROUNDS - 1 and not answer.get("tool_calls"):
+                call = written_call(answer.get("content") or "", tools)
+                if call:
+                    answer = {**answer, "content": "", "tool_calls": [call]}
+                    self.emit("retract")
             history.append(answer)
             self.emit("stats", stats)
             if stats.get("done_reason") == "length":

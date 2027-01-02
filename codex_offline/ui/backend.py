@@ -1130,6 +1130,12 @@ class Backend(QObject):
     def _on_text(self, piece):
         self._stream("text", piece)
 
+    def _on_retract(self, _value=None):
+        """The model wrote a call as text; what the call brings comes next."""
+        number = len(self._messages.rows) - 1
+        if number >= 0 and self._messages.rows[number]["role"] == "assistant":
+            self._messages.change(number, text="", segments=[])
+
     def _on_thinking(self, piece):
         self._stream("thinking", piece)
 

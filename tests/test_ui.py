@@ -555,6 +555,16 @@ class Window(unittest.TestCase):
             self.ask({"calls": [call("create_image", prompt="an orange cat", shape="Wide")]}, {"text": "วาดแล้ว"}, text="วาดแมว")
             self.idle()
             self.assertEqual((made, self.roles()), ([("an orange cat", "wide")], ["user", "picture", "assistant"]))
+            self.backend.newChat()
+            self.ask({"text": '{ "action": "create_image", "action_input": "{ "prompt": "a dog", "shape": "tall" }" } จัดไปครับ วาดแล้ว'}, {"text": "นี่ครับ"}, text="วาดหมา")
+            self.idle()
+            self.assertEqual((made.pop(), self.roles()), (("a dog", "tall"), ["user", "assistant", "picture", "assistant"]))
+            self.assertEqual([row["text"] for row in self.backend.messages.rows if row["role"] == "assistant"], ["", "นี่ครับ"])
+            self.assertEqual(self.fake.requests[-1]["messages"][-1]["role"], "tool")
+            self.backend.newChat()
+            self.ask({"calls": [call("create_image", prompt="an orange cat", shape="Wide")]}, {"text": "วาดแล้ว"}, text="วาดแมว")
+            self.idle()
+            made.pop()
             unloaded = [request for request in self.fake.requests if request.get("keep_alive") == 0]
             self.assertTrue(unloaded)       # the chat model makes room first
             self.wait(lambda: (shown := self.inside(self.window.contentItem(), "picture")) is not None and shown.property("paintedWidth") > 0)

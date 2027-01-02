@@ -69,5 +69,19 @@ class Fitting(unittest.TestCase):
         self.assertEqual(len(chat.fit(messages, 10)), 2)
 
 
+class WrittenCalls(unittest.TestCase):
+    def test_what_small_models_write(self):
+        tools = [chat.IMAGE_TOOL]
+        for text in ('{ "action": "create_image", "action_input": "{ "prompt": "A knight, \'LIVE\' icon.", "shape": "wide" }" }\nจัดไปครับ!',
+                     '```json\n{"name": "create_image", "arguments": {"prompt": "A knight, \'LIVE\' icon.", "shape": "wide"}}\n```',
+                     '{"action": "create_image", "action_input": "{\\"prompt\\": \\"A knight, \'LIVE\' icon.\\", \\"shape\\": \\"wide\\"}"}',
+                     'create_image(prompt="A knight, \'LIVE\' icon.", shape="wide")'):
+            with self.subTest(text):
+                self.assertEqual(chat.written_call(text, tools), {"function": {"name": "create_image", "arguments": {"prompt": "A knight, 'LIVE' icon.", "shape": "wide"}}})
+        for text in ("ผมใช้ create_image วาดให้ได้ครับ", '{"action": "create_image"}', '{"name": "other", "prompt": "x"}', '{"prompt": "x"}', ""):
+            self.assertIsNone(chat.written_call(text, tools), text)
+        self.assertIsNone(chat.written_call('{"name": "create_image", "prompt": "x"}', []))
+
+
 if __name__ == "__main__":
     unittest.main()

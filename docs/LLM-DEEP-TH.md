@@ -2,7 +2,7 @@
 
 เอกสารนี้ทำให้ AI เช่น Google Gemini และ NotebookLM เข้าใจโปรแกรมสามด้าน คือวิธีใช้ กลไกข้างใน และการไล่แก้ปัญหา ภาคผนวกท้ายไฟล์สร้างจากโค้ดด้วย `tools/make_llm_doc.py` ถ้าใส่ใน NotebookLM ให้ลบฉบับเก่าออกก่อน เพราะ 0.10.0 ลบระบบเดิมไปมาก
 
-ทดสอบแล้วแค่ไหน (0.12.1, 2 มกราคม 2027, RTX 4060 Laptop): เทสต์อัตโนมัติผ่านครบ 173 ข้อ ส่วนที่ลองกับ AI จริง:
+ทดสอบแล้วแค่ไหน (0.12.1, 2 มกราคม 2027, RTX 4060 Laptop): เทสต์อัตโนมัติผ่านครบ 174 ข้อ ส่วนที่ลองกับ AI จริง:
 
 | ความสามารถ | ลองกับ AI จริง |
 |---|---|
@@ -236,7 +236,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | ไฟล์ | คำอธิบายในโค้ด | คลาสและฟังก์ชัน |
 |---|---|---|
 | `codex_offline/__init__.py` | Codex AI Offline: a coding assistant that runs on local Ollama models. |  |
-| `codex_offline/core/chat.py` | The ordinary chat: question -> model -> answer, with web search when the user turned it on, and pictures. | tool_of, size_of, fit, with_images, arguments_of, Chat |
+| `codex_offline/core/chat.py` | The ordinary chat: question -> model -> answer, with web search when the user turned it on, and pictures. | tool_of, size_of, fit, with_images, arguments_of, written_call, Chat |
 | `codex_offline/core/check.py` | Finds what a change broke, without running any code: syntax, unknown names, and names other files still use. | Module, new_problems |
 | `codex_offline/core/copies.py` | The last good state of a project, kept outside of it, so that half finished work can be taken back. | Copy |
 | `codex_offline/core/download.py` | Downloads one large file, only when the user pressed a button. Fixed address, checked with SHA-256. | program_folder, fetch |
