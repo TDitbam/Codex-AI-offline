@@ -184,22 +184,25 @@ class Worker:
         """Take back what a power cut left half done, then remember this state as the good one."""
         try:
             if self.plan.interrupted:
-                branch, was = git.current_branch(self.workspace), self.copy.branch()
+                branch, was = git.place(self.workspace), self.copy.branch()
                 elsewhere = was is not None and was != branch
-                # On another branch the half done work is not here: nothing to take back, and no reason to stop.
+                # On another branch or after new commits the copy is older than the project: putting it back would undo the work of the owner.
                 paths, aside = ([], "") if elsewhere else self.copy.restore(self.workspace, branch)
-                self.emit("notice", "ครั้งก่อนหยุดกลางงานที่ branch %s ตอนนี้อยู่ที่ %s จึงเริ่มต่อจากตรงนี้ ไม่ย้อนอะไร" % (was or "(ไม่มี)", branch or "(ไม่มี)") if elsewhere else ("ครั้งก่อนหยุดกลางงาน จึงย้อน %d ไฟล์กลับไปที่ขั้นล่าสุดที่ผ่าน" % len(paths) + (" ของที่ค้างไว้เก็บอยู่ที่ " + aside if aside else ""))
+                self.emit("notice", "ครั้งก่อนหยุดกลางงานที่ %s ตอนนี้อยู่ที่ %s จึงเริ่มต่อจากตรงนี้ ไม่ย้อนอะไร" % (was or "(ไม่มี)", branch or "(ไม่มี)") if elsewhere else ("ครั้งก่อนหยุดกลางงาน จึงย้อน %d ไฟล์กลับไปที่ขั้นล่าสุดที่ผ่าน" % len(paths) + (" ของที่ค้างไว้เก็บอยู่ที่ " + aside if aside else ""))
                           if paths else "ครั้งก่อนหยุดกลางงาน แต่ไม่มีไฟล์ไหนค้าง")
                 self.emit("opencode_changed", paths)
                 self.plan.working(False)
             kept = git.put_away(self.workspace)
             if kept:
                 self.emit("notice", "commit งานที่ค้างให้แล้ว %d ไฟล์: %s" % (len(kept), ", ".join(kept[:8]) + (" ..." if len(kept) > 8 else "")))
-            if self.push_first and git.find_git() and not git.current_branch(self.workspace).startswith("ai-loop-"):
+            left = git.to_main(self.workspace) if git.find_git() else ""
+            if left:
+                self.emit("notice", "กลับมาทำบน %s แล้ว งานเก่าของ AI ยังอยู่ที่ branch %s" % (git.current_branch(self.workspace), left))
+            if self.push_first and git.find_git() and git.current_branch(self.workspace):
                 problem = git.push(self.workspace)
                 self.emit("notice", "push ขึ้น GitHub แล้ว" if not problem else "push ไม่ได้ แต่ทำงานต่อได้: " + problem)
-            self.branch = git.start_branch(self.workspace)
-            self.copy.save(self.workspace, self.branch, cancel)
+            self.branch = git.start(self.workspace)
+            self.copy.save(self.workspace, git.place(self.workspace) if self.branch else "", cancel)
         except ToolError as error:
             raise Broken(str(error)) from error
 
@@ -207,7 +210,7 @@ class Worker:
         paths, problem = self.workspace.undo_current()
         if problem:     # something changed in between: the copy knows the good state
             try:
-                more, aside = self.copy.restore(self.workspace, self.branch)
+                more, aside = self.copy.restore(self.workspace, self.copy.branch() or "")
             except ToolError as error:
                 raise Broken("ย้อนงานได้ไม่ครบ จึงหยุด: %s" % error) from error
             paths += more

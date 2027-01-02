@@ -1,4 +1,4 @@
-# Codex AI Offline 0.12.7 | เอกสารเชิงลึกสำหรับ AI
+# Codex AI Offline 0.12.8 | เอกสารเชิงลึกสำหรับ AI
 
 เอกสารนี้ทำให้ AI เช่น Google Gemini และ NotebookLM เข้าใจโปรแกรมสามด้าน คือวิธีใช้ กลไกข้างใน และการไล่แก้ปัญหา ภาคผนวกท้ายไฟล์สร้างจากโค้ดด้วย `tools/make_llm_doc.py` ถ้าใส่ใน NotebookLM ให้ลบฉบับเก่าออกก่อน เพราะ 0.10.0 ลบระบบเดิมไปมาก
 
@@ -85,7 +85,7 @@
 - ถ้าไม่มีตัวช่วย: ไม่ผ่านส่งกลับไปแก้ไม่เกิน 3 รอบ ยังไม่ผ่านย้อนทั้งขั้น ลองใหม่อีกครั้ง แล้วข้าม ถ้ามีตัวช่วย ดู "ใครทำอะไร"
 - Ollama ล่มจะรอแล้วลองใหม่ ไม่นับเป็นความผิดของขั้นนั้น
 - ไฟล์ทดลองที่ไม่มีใครใช้ถูกลบก่อนจบขั้น
-- ใช้ Git: งานอยู่ใน branch `ai-loop-...` ขั้นละ commit งานของ AI ไม่ถูก push งานของเจ้าของที่ค้างอยู่โปรแกรม commit ให้เองก่อนเริ่ม (หลัง 0.12.0) ยกเว้นไฟล์ที่น่าจะมีรหัส เช่น `.env` ซึ่งจะหยุดและบอกชื่อไฟล์ มีสวิตช์ push งานของเจ้าของขึ้น GitHub ก่อนเริ่ม (`push_first` ปิดไว้ตั้งแต่แรก) ไม่ใช้ Git: แก้ในไฟล์เลย
+- ใช้ Git: ตั้งแต่ 0.12.8 AI ทำบน branch ที่เจ้าของใช้อยู่ (ปกติคือ `main`) ขั้นละ commit ขึ้นต้นว่า `AI:` มี tag `before-ai-...` ก่อนเริ่ม งานของ AI ไม่ถูก push งานของเจ้าของที่ค้างอยู่โปรแกรม commit ให้เองก่อนเริ่ม (หลัง 0.12.0) ยกเว้นไฟล์ที่น่าจะมีรหัส เช่น `.env` ซึ่งจะหยุดและบอกชื่อไฟล์ มีสวิตช์ push งานของเจ้าของขึ้น GitHub ก่อนเริ่ม (`push_first` ปิดไว้ตั้งแต่แรก) ไม่ใช้ Git: แก้ในไฟล์เลย
 - ขั้นที่ผ่านเก็บสำเนาที่ `%APPDATA%\Codex-AI-offline\copies` ถ้าโปรแกรมหรือเครื่องดับกลางขั้น กดเริ่มใหม่จะย้อนไปที่สำเนา ของที่ค้างย้ายไปเก็บข้างกัน
 - **หยุดหลังขั้นนี้** ทำขั้นที่ค้างให้จบก่อน **หยุดทันที** ย้อนขั้นที่ค้าง
 - ผลทุกขั้นอยู่ที่ `ai-log/LOOP.md`
@@ -246,7 +246,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `codex_offline/core/copies.py` | The last good state of a project, kept outside of it, so that half finished work can be taken back. | Copy |
 | `codex_offline/core/download.py` | Downloads one large file, only when the user pressed a button. Fixed address, checked with SHA-256. | program_folder, fetch |
 | `codex_offline/core/elevation.py` | Running the app with administrator rights. Windows asks the user (UAC), not us. | is_admin, command, start_as_admin |
-| `codex_offline/core/git.py` | Git for the project: a branch of its own for what the AI does alone. | find_git, environment, put_away, push, start_branch, current_branch, commit |
+| `codex_offline/core/git.py` | Git for the project. The AI works on the branch of the owner, every good step is a commit that begins with "AI: ". | find_git, environment, put_away, push, to_main, start, place, current_branch, commit |
 | `codex_offline/core/hotkeys.py` | Keyboard keys that work in every program (RegisterHotKey). From Streamer Suite. | tidy, problem, codes, key_name, HotkeyListener |
 | `codex_offline/core/images.py` | Making pictures on this PC with stable-diffusion.cpp and the Z-Image-Turbo model. | engine_folder, engine, missing, ready, need, download, draw, new_name |
 | `codex_offline/core/night.py` | The mode for 24 hours: the owner says what they want, agrees to a list of steps, and opencode does one after the other. | Night, keep_awake |
@@ -268,7 +268,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `codex_offline/core/web.py` | Our own web search: asks several open sources at once and ranks the answers, without an account. | public_address, fetch, decode, readable, mwmbl, wikipedia, hackernews, topic, news, ollama, words_of, pieces_of, likeness, part_of, rank, Web, lock_key, unlock_key |
 | `codex_offline/core/worklog.py` | The project's work log: ai-log/2027-01-02.md, one record per task, written by the app and not by the model. | clean, record, today, append, newest |
 | `codex_offline/core/workspace.py` | The project folder: its files, what the AI changed in them, and running commands there. | ToolError, TextFile, Change, decode, Workspace |
-| `codex_offline/ui/app.py` | Starts Qt Quick and shows the window. | OfflineNetwork, setup_logging, create, self_test, check_itself, say, replace_other, hand_over, main |
+| `codex_offline/ui/app.py` | Starts Qt Quick and shows the window. | OfflineNetwork, setup_logging, create, self_test, check_itself, say, replace_other, tidy_copies, hand_over, main |
 | `codex_offline/ui/backend.py` | Everything QML talks to: the three modes, project files, editor, settings. | Backend |
 | `codex_offline/ui/common.py` | Names that the parts of the backend share. |  |
 | `codex_offline/ui/models.py` | List model for QML views, based on Streamer Suite's gui/qt/models.py. | RowsModel |

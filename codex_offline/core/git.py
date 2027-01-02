@@ -1,6 +1,6 @@
-"""Git for the project: a branch of its own for what the AI does alone.
+"""Git for the project. The AI works on the branch of the owner, every good step is a commit that begins with "AI: ".
 
-Only start_branch, put_away and commit change the repository, and only on this PC. push sends it away,
+Only to_main, start, put_away and commit change the repository, and only on this PC. push sends it away,
 when the user turned that on.
 """
 import os
@@ -83,12 +83,16 @@ def put_away(workspace):
 
 
 def push(workspace):
-    """Send the branch of the owner to where it always goes, never by force. Returns "" or why it did not work."""
+    """Send the branch of the owner to where it always goes, never by force, and never work of the AI that the owner has not sent.
+    Returns "" or why it did not work."""
     name = current_branch(workspace)
     if not name or name.startswith("ai-loop-"):
         return "อยู่บน branch ของ AI จึงไม่ push"
     if _git(workspace, "rev-parse", "--abbrev-ref", "@{upstream}")[0]:
         return "branch นี้ยังไม่เคย publish"
+    steps = sum(line.startswith("AI: ") for line in _git(workspace, "log", "--format=%s", "@{upstream}..HEAD")[1].split("\n"))
+    if steps:
+        return "มีงานของ AI %d ขั้นที่ยังไม่ได้ push ดูก่อนแล้ว push เองใน GitHub Desktop" % steps
     try:
         code, output, error = _git(workspace, "push", "--porcelain", timeout=120)
     except ToolError as problem:
@@ -96,23 +100,36 @@ def push(workspace):
     return "" if code == 0 else (error or output)[-300:]
 
 
-def start_branch(workspace):
-    """A branch of its own for what the AI does alone; "" when the folder does not use Git."""
+def to_main(workspace):
+    """Older versions left the project on a branch "ai-loop-...": go back to main. Its work stays on that branch. Returns its name or ""."""
+    now = current_branch(workspace)
+    if not now.startswith("ai-loop-"):
+        return ""
+    for name in ("main", "master"):
+        if _git(workspace, "rev-parse", "--verify", "--quiet", "refs/heads/" + name)[0] == 0:
+            code, _output, error = _git(workspace, "switch", name, timeout=60)
+            if code:
+                raise ToolError("กลับไป %s ไม่ได้: %s" % (name, error[:300]))
+            return now
+    return ""
+
+
+def start(workspace):
+    """The branch the AI works on, which is the one the owner uses, or "" without Git. A tag marks where it began, so that all of it can be undone."""
     if not find_git() or _git(workspace, "rev-parse", "--is-inside-work-tree")[0]:
         return ""
-    code, changed, error = _git(workspace, "status", "--porcelain", "--untracked-files=no", "--", ".", ":(exclude)ai-log")
-    if code:
-        raise ToolError("Git: " + error[:300])
-    if changed.strip():
-        raise ToolError("มีงานที่ยังไม่ได้ commit อยู่ commit ก่อน เพื่อไม่ให้ปนกับงานของ AI")
-    now = _git(workspace, "branch", "--show-current")[1].strip()
-    if now.startswith("ai-loop-"):
-        return now
-    name = "ai-loop-" + datetime.now().strftime("%Y%m%d-%H%M%S")
-    code, _output, error = _git(workspace, "switch", "-c", name, timeout=60)
-    if code:
-        raise ToolError("สร้าง branch ไม่ได้: " + error[:300])
+    name = current_branch(workspace)
+    if not name:
+        raise ToolError("Git ไม่ได้อยู่บน branch ไหน เลือก branch ใน GitHub Desktop ก่อน")
+    if _git(workspace, "rev-parse", "--verify", "--quiet", "HEAD")[0] == 0 and not _git(workspace, "tag", "--points-at", "HEAD", "--list", "before-ai-*")[1].strip():
+        _git(workspace, "tag", "before-ai-" + datetime.now().strftime("%Y%m%d-%H%M%S"))
     return name
+
+
+def place(workspace):
+    """Branch and commit as one text, "" without Git: the same place means the same files, apart from open work."""
+    name = current_branch(workspace)
+    return name + "@" + _git(workspace, "rev-parse", "--short", "HEAD")[1].strip() if name else ""
 
 
 def current_branch(workspace):

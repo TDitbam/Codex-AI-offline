@@ -154,7 +154,7 @@ Rectangle {
         AppSwitch { objectName: "goOnSwitch"; label: "ทำครบแล้วให้ AI คิดงานต่อเอง จนกว่าจะกดหยุด"; checked: panel.s.go_on; onToggled: Backend.setSetting("go_on", checked) }
 
         AppSwitch { objectName: "pushSwitch"; label: "push งานของคุณขึ้น GitHub ก่อนให้ AI เริ่ม"; checked: panel.s.push_first; enabled: panel.idle; onToggled: Backend.setSetting("push_first", checked) }
-        Note { text: "งานที่ยังไม่ได้ commit โปรแกรม commit ให้เองเสมอ งานของ AI ไม่ถูก push" }
+        Note { text: "งานที่ยังไม่ได้ commit โปรแกรม commit ให้เองเสมอ AI ทำบน branch เดียวกับคุณ และโปรแกรมไม่ push งานของ AI ให้เอง" }
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.px(8)

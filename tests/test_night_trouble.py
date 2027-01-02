@@ -97,8 +97,9 @@ class WithGit(NightBase):
 
     def test_steps_are_commits_of_their_own(self):
         self.go(self.write("app.py", TWO), jobs=["เพิ่ม two"])
-        self.assertTrue(self.git("branch", "--show-current").startswith("ai-loop-"))
-        self.assertEqual(self.git("log", "--oneline", "main").count("\n"), 0)
+        self.assertEqual(self.git("branch", "--show-current"), "main")
+        self.assertTrue(self.git("log", "-1", "--format=%s").startswith("AI: "))
+        self.assertTrue(self.git("describe", "--tags", "HEAD~1").startswith("before-ai-"))       # the way back
         self.assertEqual(self.git("show", "HEAD:app.py"), TWO.strip())
         self.plan.add("ข")
         self.plan.working(True)
@@ -113,17 +114,26 @@ class WithGit(NightBase):
         self.assertIn("commit งานที่ค้างให้แล้ว 2 ไฟล์", self.notices())
         self.assertEqual(self.git("show", "main:app.py"), TWO.strip())       # on the branch of the owner
         self.assertIn("ใหม่ ๆ.txt", self.git("-c", "core.quotepath=false", "ls-tree", "--name-only", "main"))
-        self.assertNotIn("more.py", self.git("ls-tree", "--name-only", "main"))
-        self.assertIn("more.py", self.git("ls-tree", "--name-only", "HEAD"))
+        self.assertNotIn("more.py", self.git("ls-tree", "--name-only", "main~1"))
+        self.assertIn("more.py", self.git("ls-tree", "--name-only", "main"))
 
-    def test_goes_on_after_the_owner_changed_the_branch(self):
-        self.go(self.write("more.py", "y = 2\n"), jobs=["ก"])
-        self.plan.add("ข")
-        self.plan.working(True)         # stopped in the middle, on the branch of the AI
-        self.git("switch", "-q", "main")
+    def test_goes_on_from_a_branch_of_older_versions(self):
+        self.git("switch", "-q", "-c", "ai-loop-20270101-000000")
+        self.copy.save(Workspace(self.root), "ai-loop-20270101-000000")
+        self.plan.start("x", [("ข", "")])
+        self.plan.working(True)         # stopped in the middle there
         self.go(self.write("other.py", "y = 3\n"))
         self.assertIn("เริ่มต่อจากตรงนี้", self.notices())
-        self.assertEqual((self.states(), (self.root / "other.py").exists()), ([night.DONE] * 2, True))
+        self.assertEqual((self.git("branch", "--show-current"), self.states(), (self.root / "other.py").exists()), ("main", [night.DONE], True))
+
+    def test_new_commits_of_the_owner_are_never_undone(self):
+        self.go(self.write("more.py", "y = 2\n"), jobs=["ก"])
+        self.plan.add("ข")
+        self.plan.working(True)
+        (self.root / "app.py").write_bytes(TWO.encode())
+        self.git("commit", "-q", "-am", "mine")
+        self.go(self.write("other.py", "y = 3\n"))
+        self.assertEqual(self.app(), TWO)
 
     def test_secrets_are_not_committed(self):
         (self.root / ".env").write_text("KEY=1")
@@ -148,26 +158,28 @@ class WithGit(NightBase):
         self.steps = [self.write("more.py", "y = 2\n")]
         self.worker().run(self.cancel)
         self.assertEqual(self.git("ls-remote", "origin", "main").split()[0], before)      # off
-        self.git("switch", "-q", "main")
-        self.plan.start("x", [("ข", "")])
-        self.plan.approve()
+        self.plan.add("ข")
         self.steps, worker = [self.write("other.py", "y = 2\n")], self.worker()
         worker.push_first = True
         worker.run(self.cancel)
-        self.assertEqual(self.git("ls-remote", "origin", "main").split()[0], self.git("rev-parse", "main"))
-        self.assertEqual(len(self.git("ls-remote", "--heads", "origin").splitlines()), 1)
-        self.git("switch", "-q", "main")
-        self.git("remote", "set-url", "origin", str(self.home / "gone.git"))
-        self.plan.start("x", [("ค", "")])
-        self.plan.approve()
+        self.assertEqual(self.git("ls-remote", "origin", "main").split()[0], before)      # a step of the AI waits for the owner
+        self.assertIn("ดูก่อนแล้ว push เอง", self.notices())
+        self.git("push", "-q")
+        (self.root / "app.py").write_bytes(APP.encode())
+        self.plan.add("ค")
         self.steps, worker = [self.write("third.py", "y = 2\n")], self.worker()
         worker.push_first = True
         worker.run(self.cancel)
-        self.assertEqual(self.states(), [night.DONE])       # no internet does not stop the night
+        self.assertEqual(self.git("ls-remote", "origin", "main").split()[0], self.git("rev-parse", "main~1"))      # the owner's work, without the new step
+        self.git("push", "-q")
+        self.git("remote", "set-url", "origin", str(self.home / "gone.git"))
+        self.plan.add("ง")
+        self.steps, worker = [self.write("fourth.py", "y = 2\n")], self.worker()
+        worker.push_first = True
+        worker.run(self.cancel)
+        self.assertEqual(self.states()[-1], night.DONE)       # no internet does not stop the night
         self.assertIn("push ไม่ได้", self.notices())
 
-
-class Starting(unittest.TestCase):
     def test_ways_a_program_can_end(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

@@ -12,21 +12,21 @@ if not exist "%PY%" (
     exit /b 1
 )
 
-rem The mode for 24 hours leaves this folder on a branch of the AI. Then the newest version is not here but in
-rem "main": take it from there into the folder .run, and leave the work of the AI alone.
+rem The AI may be changing the files of this folder right now. So start what is committed in "main", from a copy in
+rem the folder .run. "run.bat --here" starts the files as they are.
+if /i "%~1"=="--here" (
+    shift
+    goto here
+)
 set "GIT="
 for /f "delims=" %%g in ('where git 2^>nul') do if not defined GIT set "GIT=%%g"
 if not defined GIT for /d %%d in ("%LOCALAPPDATA%\GitHubDesktop\app-*") do if exist "%%d\resources\app\git\cmd\git.exe" set "GIT=%%d\resources\app\git\cmd\git.exe"
 if not defined GIT goto here
-set "BRANCH="
-for /f "delims=" %%b in ('call "%GIT%" branch --show-current 2^>nul') do set "BRANCH=%%b"
-if /i not "%BRANCH:~0,8%"=="ai-loop-" goto here
 set "NEWEST="
 for /f "delims=" %%c in ('call "%GIT%" rev-parse --short main 2^>nul') do set "NEWEST=%%c"
 if not defined NEWEST goto here
 set "RUN=%~dp0.run\%NEWEST%"
 if not exist "%RUN%\ready" (
-    if exist "%~dp0.run" rd /s /q "%~dp0.run" 2>nul
     md "%RUN%" 2>nul
     "%GIT%" archive --format=tar -o "%~dp0.run\main.tar" main
     if errorlevel 1 goto here
@@ -34,9 +34,9 @@ if not exist "%RUN%\ready" (
     if errorlevel 1 goto here
     echo ok>"%RUN%\ready"
 )
-echo Starting the newest version from main (%NEWEST%). The AI works on %BRANCH%.
+echo Starting the newest version from main (%NEWEST%)
 cd /d "%RUN%"
 
 :here
-"%PY%" main.py %*
+"%PY%" main.py %1 %2 %3 %4 %5
 if errorlevel 1 pause

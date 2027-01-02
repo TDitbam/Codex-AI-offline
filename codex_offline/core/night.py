@@ -294,7 +294,7 @@ class Night(Worker):
             try:
                 if self.branch and paths:
                     git.commit(self.workspace, paths + [RECORD], "AI: " + clean(step["text"], self.workspace.root)[:100])
-                self.copy.save(self.workspace, self.branch, cancel=None)
+                self.copy.save(self.workspace, git.place(self.workspace) if self.branch else "", cancel=None)
             except ToolError as error:
                 raise Broken("บันทึกงานที่ผ่านแล้วไม่ได้ จึงหยุด: %s" % error) from error
             self.plan.working(False)
@@ -320,7 +320,7 @@ class Night(Worker):
         delay, kept, barren = 10, -1, 0
         try:
             self._prepare(cancel)
-            self.emit("notice", "ขั้นที่ผ่านจะบันทึกใน Git branch %s ของเดิมไม่ถูกแตะ" % self.branch if self.branch else
+            self.emit("notice", "ทำบน branch %s ขั้นที่ผ่านจะเป็น commit ที่ขึ้นต้นว่า AI: จุดก่อนเริ่มมี tag before-ai-... ไว้ย้อนกลับ" % self.branch if self.branch else
                       "โฟลเดอร์นี้ไม่ได้ใช้ Git ขั้นที่ผ่านจะอยู่ในไฟล์เลย และมีสำเนาล่าสุดที่ใช้ได้เก็บไว้ในเครื่อง")
             self._runs, shown = self._look(cancel)
             self._trouble = self._facts(self._runs) + (

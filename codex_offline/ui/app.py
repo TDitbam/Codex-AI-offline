@@ -2,6 +2,7 @@
 import logging
 import logging.handlers
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -155,6 +156,15 @@ def replace_other(single):
     return False
 
 
+def tidy_copies():
+    """run.bat starts each version from a folder of its own in ".run"; the older ones are not needed any more."""
+    here = Path(__file__).resolve().parents[2]
+    if here.parent.name == ".run":
+        for other in here.parent.iterdir():
+            if other.is_dir() and other != here:
+                shutil.rmtree(other, ignore_errors=True)
+
+
 def hand_over(store, arguments):
     """True if the user wants admin rights and an elevated copy now runs instead of this one."""
     if not store.settings["run_as_admin"] or is_admin() or FLAG in arguments:
@@ -184,6 +194,7 @@ def main():
             import ctypes
             ctypes.WinDLL("user32").MessageBoxW(None, "โปรแกรมเปิดอยู่แล้วด้วยสิทธิ์ admin เปิดได้จากไอคอนข้างนาฬิกา", "Codex AI Offline", 0x40)
         return 0
+    tidy_copies()
     app, engine, backend = create(sys.argv, store)
     tray = Tray(backend, engine.rootObjects()[0])
     single.listen(lambda: backend._post("call", backend.showRequested.emit), lambda: backend._post("call", backend.requestExit))
