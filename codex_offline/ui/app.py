@@ -12,7 +12,7 @@ from PySide6.QtNetwork import QNetworkAccessManager, QNetworkProxy
 from PySide6.QtQml import QQmlApplicationEngine, QQmlNetworkAccessManagerFactory, qmlRegisterSingletonInstance
 from PySide6.QtQuick import QQuickWindow, QSGRendererInterface
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from .. import __version__
 from ..core.elevation import FLAG, is_admin, start_as_admin
@@ -37,8 +37,38 @@ class OfflineNetwork(QQmlNetworkAccessManagerFactory):
 
 
 def _qt_message(kind, _context, message):
+    """Handle Qt messages and show critical errors in a QMessageBox."""
+    from ..core.store import data_dir
+    
     serious = kind in (QtMsgType.QtWarningMsg, QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg)
-    logging.getLogger("codex.qt").log(logging.WARNING if serious else logging.DEBUG, message)
+    
+    if serious:
+        # Get the main window to show the error dialog
+        app_instance = QGuiApplication.instance()
+        
+        # Try to get a reference to the main window from the engine or app
+        def find_window():
+            try:
+                for obj in dir(app_instance):
+                    attr = getattr(app_instance, obj)
+                    if isinstance(attr, QQuickWindow):
+                        return attr
+            except Exception:
+                pass
+            return None
+        
+        window = find_window()
+        
+        # If we have a window, show the error dialog
+        if window is not None:
+            try:
+                QMessageBox.critical(window, "Codex AI Offline - ข้อผิดพลาดสำคัญ", 
+                                   f"เกิดข้อผิดพลาด:\n\n{message}\n\nรายละเอียดเพิ่มเติมอยู่ในไฟล์ {data_dir()}/app.log",
+                                   QMessageBox.Ok)
+            except Exception:
+                pass  # Can't show dialog if window is already closed
+        
+        logging.getLogger("codex.qt").log(logging.WARNING if serious else logging.DEBUG, message)
 
 
 def setup_logging():
