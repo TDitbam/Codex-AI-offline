@@ -32,7 +32,7 @@ from ..core.store import Store
 from ..core.voice import SYSTEMS, Voice
 from ..core.web import unlock_key, Web
 from ..core.workspace import ToolError
-from .common import CLOUD_FIRST, CONTEXT_SIZES, HELPER, KEY_ACTIONS, LEAST_CONTEXT, MODES, OFFLINE, PREFERRED, WEB
+from .common import CLOUD_FIRST, CONTEXT_SIZES, HELPER, KEY_ACTIONS, LEAST_CONTEXT, MODES, NO_AGENT, OFFLINE, PREFERRED, WEB
 from .models import RowsModel
 from .part_app import AppPart
 from .part_chats import ChatPart
@@ -202,7 +202,7 @@ class Backend(QObject, AppPart, PicturePart, ProjectPart, ChatPart, NightPart):
             name = saved if saved in self._cloud else next((name for name in CLOUD_FIRST if name in self._cloud), self._cloud[0] if self._cloud else "")
             self._update(models=self._cloud, model=name, can_think=False, can_see=False, can_draw=False, helper="")
             return
-        sizes = {model["name"]: model["size"] for model in self._models if mode == "chat" or model["tools"]}
+        sizes = {model["name"]: model["size"] for model in self._models if mode == "chat" or model["tools"] and not model["name"].startswith(NO_AGENT)}
         saved = self.store.settings[MODES[mode]]
         name = saved if saved in sizes else next((name for name in PREFERRED[mode] if name in sizes), "")
         if not name and sizes:
@@ -295,7 +295,7 @@ class Backend(QObject, AppPart, PicturePart, ProjectPart, ChatPart, NightPart):
             "เลือกโฟลเดอร์โปรเจกต์ก่อน" if self.workspace is None else \
             "ต้องดาวน์โหลด opencode ก่อน" if state["opencode"] != "ready" else \
             state["cloud_note"] or "ยังไม่มีโมเดล cloud ให้ใช้" if not state["model"] and self._in_cloud() else \
-            "ไม่มีโมเดลที่ใช้เครื่องมือได้ ลงได้ด้วย ollama pull gemma4:12b" if not state["model"] else \
+            "ไม่มีโมเดลที่ใช้เครื่องมือได้ ลงได้ด้วย ollama pull qwen3.5:9b" if not state["model"] else \
             "บันทึกไฟล์ที่เปิดแก้อยู่ก่อน" if state["dirty"] else ""
 
     def _begin(self, work, **shown):

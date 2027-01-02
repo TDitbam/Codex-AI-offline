@@ -150,6 +150,20 @@ class Window(unittest.TestCase):
 
     # ----- the three modes -----
 
+    def test_models_that_cannot_work_alone_are_only_for_the_chat(self):
+        models = self.backend._models
+        like = next(model for model in models if model["name"] == "coder:1b")
+        try:
+            self.backend._models = [{**like, "name": name} for name in ("qwen2.5-coder:14b", "qwen3.5:4b", "qwen3.5:9b")]
+            self.backend._show_model()
+            self.assertEqual((self.backend.state["models"], self.backend.state["model"]), (["qwen3.5:4b", "qwen3.5:9b"], "qwen3.5:9b"))
+            self.mode("chat")
+            self.assertIn("qwen2.5-coder:14b", self.backend.state["models"])
+        finally:
+            self.backend._models = models
+            self.mode("code")
+            self.backend._show_model()
+
     def test_cloud_only_when_switched_on(self):
         names = ["opencode/big-pickle", "opencode/other-free"]
         with mock.patch.object(opencode, "cloud_models", return_value=names) as look:
