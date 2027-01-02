@@ -505,7 +505,7 @@ class Window(unittest.TestCase):
     def test_web(self):
         self.mode("chat")
         page = ("https://news.example/a", "text/html", b"<title>T</title><p>Body</p>")
-        with mock.patch.object(web, "mwmbl", return_value=[("News", "https://news.example/a", "x")]), mock.patch.object(web, "wikipedia", return_value=[]), \
+        with mock.patch.object(web, "mwmbl", return_value=[("Weather news", "https://news.example/a", "x")]), mock.patch.object(web, "wikipedia", return_value=[]), \
                 mock.patch.object(web, "hackernews", return_value=[]), mock.patch.object(web, "fetch", return_value=page) as fetch:
             self.ask({"text": "no net"})
             self.idle()

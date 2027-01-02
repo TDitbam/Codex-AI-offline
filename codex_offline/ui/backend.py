@@ -358,7 +358,7 @@ class Backend(QObject, AppPart, PicturePart, ProjectPart, ChatPart, NightPart):
 
     def _new_web(self, said):
         """Addresses the user gave or that were found earlier in this chat may be opened."""
-        return Web(unlock_key(self.store.settings["web_key"]), min(self._state["num_ctx"] // 3, 8000), said, self.session.get("urls") or () if self.session else ())
+        return Web(unlock_key(self.store.settings["web_key"]), min(self._state["num_ctx"] // 3, 8000), said, self.session.get("urls") or () if self.session else (), self._state["mode"] != "chat")
 
     def _job(self, question, state, cancel):
         """Worker thread: opencode does one job in the project."""

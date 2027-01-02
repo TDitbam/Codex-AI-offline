@@ -7,7 +7,9 @@ that came from a search or an opened page: a page that tells the AI to send
 something away in a made-up address gets nowhere.
 """
 import base64
+import gzip
 import http.client
+import io
 import ipaddress
 import json
 import logging
@@ -33,6 +35,7 @@ from .workspace import ToolError
 log = logging.getLogger("codex")
 TIMEOUT, WAIT = 12, 14          # seconds for one connection, and for all sources together
 MAX_BYTES = 3_000_000
+MAX_ANSWER = 30_000_000         # of a search source: whole pages can be in it, and half an answer cannot be read at all
 MAX_RESULTS, MAX_SNIPPET, MAX_LINKS = 8, 300, 25
 MAX_QUERY = 200
 NEWS_AGE = 300                  # seconds the headlines stay fresh
@@ -99,7 +102,7 @@ def _connection(scheme, host, port):
     return connection
 
 
-def fetch(url, body=None, headers=None):
+def fetch(url, body=None, headers=None, limit=MAX_BYTES):
     """(final address, content type, bytes)"""
     for _hop in range(6):
         parts = urlsplit(url)
@@ -124,7 +127,7 @@ def fetch(url, body=None, headers=None):
                 continue
             if reply.status != 200:
                 raise ToolError("เว็บ %s ไม่ให้เปิด (HTTP %d)" % (host, reply.status))
-            return url, reply.getheader("Content-Type") or "", reply.read(MAX_BYTES)
+            return url, reply.getheader("Content-Type") or "", reply.read(limit)
         except (OSError, http.client.HTTPException) as error:
             raise ToolError("เปิดเว็บ %s ไม่ได้: %s" % (host, error)) from error
         finally:
@@ -228,8 +231,12 @@ def readable(url, kind, data):
 
 def _json(url, body=None, headers=None):
     try:
-        return json.loads(fetch(url, body, headers)[2])
-    except ValueError as error:
+        data = fetch(url, body, headers, MAX_ANSWER)[2]
+        if data[:2] == b"\x1f\x8b":     # Stack Overflow packs every answer
+            with gzip.open(io.BytesIO(data)) as packed:
+                data = packed.read(MAX_ANSWER)
+        return json.loads(data)
+    except (ValueError, OSError, EOFError) as error:
         raise ToolError("แหล่งค้นตอบผิดรูปแบบ") from error
 
 
@@ -255,6 +262,30 @@ def hackernews(query):
     hits = _json("https://hn.algolia.com/api/v1/search?tags=story&hitsPerPage=4&query=" + quote(query))["hits"]
     return [(hit["title"] + " - Hacker News", hit.get("url") or "https://news.ycombinator.com/item?id=" + hit["objectID"],
              "%s คะแนน %s: %s" % (str(hit.get("created_at"))[:10], hit.get("points"), _plain(hit.get("story_text")))) for hit in hits if hit.get("title")]
+
+
+STACK = "https://api.stackexchange.com/2.3/"
+
+
+def stackoverflow(query):
+    return [(unescape(item["title"]) + " - Stack Overflow", item["link"], "%s คะแนน %s, %s คำตอบ, %s" % (
+        datetime.fromtimestamp(item.get("creation_date") or 0).strftime("%Y-%m"), item.get("score"), item.get("answer_count"), " ".join(item.get("tags") or [])))
+        for item in _json(STACK + "search/advanced?" + urlencode({"order": "desc", "sort": "relevance", "site": "stackoverflow", "answers": 1, "pagesize": 6, "q": query})).get("items") or []]
+
+
+def microsoft(query):
+    return [(item["title"], item["url"], item.get("description") or "") for item in
+            _json("https://learn.microsoft.com/api/search?" + urlencode({"locale": "en-us", "$top": 5, "search": query})).get("results") or []]
+
+
+def answers_of(number):
+    """A question of Stack Overflow with its best answers, as a page; the site itself lets no program in."""
+    asked = _json(STACK + "questions/%s?site=stackoverflow&filter=withbody" % number).get("items") or []
+    found = _json(STACK + "questions/%s/answers?site=stackoverflow&filter=withbody&order=desc&sort=votes&pagesize=4" % number).get("items") or []
+    if not asked:
+        raise ToolError("ไม่มีคำถามนี้แล้ว")
+    html = "<title>%s</title><h1>Question</h1>%s" % (asked[0]["title"], asked[0].get("body") or "")
+    return html + "".join("<h1>Answer, %s points%s</h1>%s" % (item.get("score"), ", accepted" if item.get("is_accepted") else "", item.get("body") or "") for item in found)
 
 
 def topic(query):
@@ -313,7 +344,7 @@ def words_of(text):
 
 def _has(word, text):
     """Thai has no spaces; in other languages "ai" is not in "said"."""
-    return word in text if re.search(r"[\u0e00-\u0e7f]", word) else bool(re.search(r"(?<!\w)%s(?:s|es)?(?!\w)" % re.escape(word), text))
+    return word in text if re.search(r"[\u0e00-\u0e7f]", word) else bool(re.search(r"(?<!\w)%s(?:s|es)?(?!\w)" % re.escape(word[:-1] if len(word) > 3 and word[-1] == "s" and word[-2] not in "su" else word), text))
 
 
 def pieces_of(word):
@@ -356,6 +387,8 @@ def rank(query, groups):
             seen.add(same)
             head, body = title.lower(), extract.lower()
             match = sum(value * (2 * likeness(word, head) + likeness(word, body)) for word, value in words.items()) / (3 * sum(words.values()) or 1)
+            if weight < 0.5 and words and match < 0.12:      # a source that always answers something
+                continue
             scored.append((weight + match - place * 0.06, title, url, extract))
     scored.sort(key=lambda item: -item[0])
     return [item[1:] for item in scored[:MAX_RESULTS]]
@@ -369,8 +402,9 @@ CODE_OFFLINE = " Only this search is online: commands such as pip or npm have no
 class Web:
     """For one question. ``given``: what the user wrote, whose addresses may be opened."""
 
-    def __init__(self, key="", max_chars=6000, given="", known=()):
-        self.key, self.max_chars = key, max_chars
+    def __init__(self, key="", max_chars=6000, given="", known=(), code=False):
+        """``code``: for programming, so places that know code and commands are asked too."""
+        self.key, self.max_chars, self.code = key, max_chars, code
         self.known = {self._same(url) for url in known} | {self._same(url) for url in URL.findall(given)}
         self.found = []     # addresses to remember for the next question
 
@@ -410,12 +444,14 @@ class Web:
             sources.append(("ข่าว", 0.9, lambda: news(query, "th" if thai else "en")))
             if not topic(query):
                 sources = sources[-1:]      # an encyclopedia or a portal has no news of today
-        if not thai and len(sources) > 1:
+        if self.code and not thai and len(sources) > 1:
+            sources += [("Stack Overflow", 0.45, lambda: stackoverflow(query)), ("Microsoft Learn", 0.3, lambda: microsoft(query))]
+        elif not thai and len(sources) > 1:
             sources.append(("Hacker News", 0.0, lambda: hackernews(query)))
         groups, problems = self._all(sources, cancel)
         results = rank(query, groups)
         if not results:
-            raise ToolError("ค้นไม่เจอ" if len(problems) < len(sources) else "ค้นเว็บไม่ได้ ตรวจว่าเครื่องต่อเน็ตอยู่ (%s)" % "; ".join(problems)[:300])
+            raise ToolError("ค้นไม่เจอ" + (" Search again with a few English words." if thai else " Search again with fewer and other words.") if len(problems) < len(sources) else "ค้นเว็บไม่ได้ ตรวจว่าเครื่องต่อเน็ตอยู่ (%s)" % "; ".join(problems)[:300])
         for _title, url, _extract in results:
             self._allow(url)
         return "\n\n".join("%d. %s\n%s\n%s" % (n, title, url, " ".join(extract.split())[:MAX_SNIPPET]) for n, (title, url, extract) in enumerate(results, 1)) + (
@@ -458,7 +494,8 @@ class Web:
 
         def work():
             try:
-                box["page"] = fetch(url)
+                asked = re.match(r"https?://stackoverflow\.com/(?:questions|q|a)/(\d+)", url)
+                box["page"] = (url, "text/html; charset=utf-8", answers_of(asked.group(1)).encode("utf-8")) if asked and "/a/" not in url[:30] else fetch(url)
             except Exception as error:
                 box["error"] = error
             done.set()

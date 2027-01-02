@@ -1,3 +1,4 @@
+import gzip
 import json
 import os
 import socket
@@ -15,7 +16,7 @@ PAGE = """<html><head><title>ราคา  ทอง</title><script>var x = "<p>
 <a href="next?a=1#top">อ่านต่อหน้าถัดไป</a><a href="javascript:bad()">กดตรงนี้สิ</a></body></html>"""
 
 
-def answers(url, body=None, headers=None):
+def answers(url, body=None, headers=None, limit=0):
     """What the sources would say."""
     if "mwmbl" in url:
         data = [{"url": "https://www.example.com/cats", "title": [{"value": "All about "}, {"value": "cats"}], "extract": [{"value": "cats sleep"}]},
@@ -62,7 +63,8 @@ class Search(unittest.TestCase):
 
     def test_secrets_do_not_leave(self):
         with mock.patch.object(web, "fetch", side_effect=answers) as fetch:
-            web.Web().search({"query": "fix sk-abcdefghijklmnop1234 me@example.com error"}, self.cancel)
+            with self.assertRaisesRegex(ToolError, "ค้นไม่เจอ"):        # the sources only know cats
+                web.Web().search({"query": "fix sk-abcdefghijklmnop1234 me@example.com error"}, self.cancel)
         sent = " ".join(call.args[0] for call in fetch.call_args_list)
         self.assertNotIn("abcdefghijklmnop", sent)
         self.assertNotIn("me%40", sent)
@@ -70,7 +72,7 @@ class Search(unittest.TestCase):
     def test_news(self):
         feed = """<rss><channel><item><title>%s</title><link>%s</link><pubDate>Fri, 01 Jan 2027 10:00:00 GMT</pubDate><description>&lt;p&gt;text&lt;/p&gt;</description></item></channel></rss>"""
 
-        def answer(url, body=None, headers=None):
+        def answer(url, body=None, headers=None, limit=0):
             if "mwmbl" in url or "wikipedia" in url:
                 return url, "application/json", b"{}" if "wiki" in url else b"[]"
             if "thaipbs" in url:
@@ -85,6 +87,16 @@ class Search(unittest.TestCase):
             for general in ("ข่าววันนี้", "ข่าวสำคัญในประเทศไทยวันนี้ 2026-12-31", "ข่าวไทยวันนี้ สำคัญ 1 มกราคม 2570"):
                 self.assertIn("m.example", web.Web().search({"query": general}, self.cancel), general)
         self.assertEqual(web.topic("latest news 2026-12-31 earthquake Japan"), {"earthquake", "japan"})
+
+    def test_large_answers_and_what_does_not_fit(self):
+        big = json.dumps({"results": [{"title": "python tests", "url": "https://a.example/%d" % n, "content": "x" * 900_000} for n in range(5)]}).encode()
+        with mock.patch.object(web, "fetch", lambda url, body=None, headers=None, limit=web.MAX_BYTES: (url, "application/json", big[:limit])):
+            self.assertEqual(len(web.ollama("x", "key")), 5)
+        packed = gzip.compress(json.dumps({"items": [{"title": "a &amp; b", "link": "https://stackoverflow.com/questions/5/a", "tags": ["python"]}]}).encode())
+        with mock.patch.object(web, "fetch", lambda url, body=None, headers=None, limit=0: (url, "application/json", packed)):
+            self.assertEqual(web.stackoverflow("x")[0][:2], ("a & b - Stack Overflow", "https://stackoverflow.com/questions/5/a"))
+        self.assertEqual(web.rank("run python tests", [(0.2, [("Mare and twister", "https://a.example/1", "nothing of it")]), (0.3, [("Python tests", "https://a.example/2", "run")])]),
+                         [("Python tests", "https://a.example/2", "run")])
 
     def test_versions_are_one_word(self):
         found = web.rank("python 3.14", [(0, [("Python 3.10", "https://a.example", ""), ("Python 3.14", "https://b.example", "")])])

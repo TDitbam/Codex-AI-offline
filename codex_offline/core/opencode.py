@@ -28,6 +28,7 @@ from .ollama import OllamaError
 from .process import NO_WINDOW, Group, popen
 from .project import about_itself
 from .shells import Runner
+from . import trying
 from .tools import FREE_HINT, HINT, NAME, Deleter, Stopper, ToolServer
 from .workspace import ToolError, Workspace, _kill_tree
 
@@ -219,6 +220,12 @@ def row(part, root):
         text, detail = "ปิดโปรแกรม  " + str(given.get("program") or "(ดูว่ามีอะไรเปิดอยู่)"), state.get("output")
     elif name == NAME + "_run_command":
         text, detail = "run_command [%s]  %s" % (given.get("shell") or "powershell", given.get("command") or ""), state.get("output")
+    elif name == NAME + "_run_tests":
+        text, detail = "รัน test  " + str(given.get("file") or "ทั้งหมด"), state.get("output")
+    elif name == NAME + "_program_window":
+        text, detail = ("คุมโปรแกรม  %s %s %s" % (given.get("action") or "look", given.get("name") or "", given.get("text") or "")).strip(), state.get("output")
+    elif name == NAME + "_find_command":
+        text, detail = "หาคำสั่ง  " + str(given.get("about") or ""), state.get("output")
     elif name.startswith(NAME + "_"):
         text, detail = "%s  %s" % (name[len(NAME) + 1:], str(given.get("query") or given.get("url") or "")), state.get("output")
     else:
@@ -251,7 +258,7 @@ def run(question, root, model, num_ctx, think, home, emit, cancel, session="", l
         home = Path(home)
         stopper = Stopper(group, free, [pid for pid in [getattr(getattr(server, "process", None), "pid", 0)] if pid], root)
         runner = Runner(root, group, stopper, REFUSED + ("wsl", "bash"), free, DEAD_PROXY)
-        tools, hint = Deleter(Workspace(root), home / "deleted").tools() + stopper.tools() + runner.tools(), (FREE_HINT if free else HINT).format(name=NAME) + about_itself(Path(root))
+        tools, hint = Deleter(Workspace(root), home / "deleted").tools() + stopper.tools() + runner.tools() + trying.Trier(Workspace(root), stopper._running).tools(), ((FREE_HINT if free else HINT) + trying.HINT).format(name=NAME) + about_itself(Path(root))
         if look_only:
             tools, hint = [], about_itself(Path(root)) + LOOK_ONLY
         if web is not None:

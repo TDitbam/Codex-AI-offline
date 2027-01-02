@@ -260,7 +260,7 @@ class Server(Base):
         self.assertFalse(self.use("delete_files", paths=["a.py"])[0])
         self.assertNotIn("a.py", self.left())
         self.assertTrue(self.use("nothing")[0])
-        with mock.patch.object(web, "mwmbl", return_value=[("T", "https://a.example/", "x")]), mock.patch.object(web, "wikipedia", return_value=[]), \
+        with mock.patch.object(web, "mwmbl", return_value=[("Python", "https://a.example/", "x")]), mock.patch.object(web, "wikipedia", return_value=[]), \
                 mock.patch.object(web, "hackernews", return_value=[]):
             bad, text = self.use("web_search", query="python")
         self.assertFalse(bad)

@@ -5,6 +5,7 @@ only reaches files of the project and keeps them in a folder of the app for a mo
 stop_program: ending a program with a command is refused too. "taskkill" by name also hits this app and
 other programs of the user; this one knows what the job started itself.
 run_command: any shell of Windows, see shells.py.
+run_tests, program_window, find_command: how it tries its own work, see trying.py.
 system_status: looks at programs, load and services, see system.py; it changes nothing.
 web_search and open_page of web.py, when the user allows it: opencode and the commands it starts stay cut
 off from the internet, and these have rules: public addresses, and only ones from a search or the owner.
@@ -43,7 +44,7 @@ STATUS_TOOL = tool_of("system_status", "Look at this PC: running programs with t
                       about=("string", "programs (default), machine or services"), name=("string", "Only programs or services with this in their name, or one process id"))
 SHELLS = {"powershell.exe", "pwsh.exe", "cmd.exe", "conhost.exe", "openconsole.exe"}
 STOP_HINT = """To end a program that you started, for example a window, use the tool {name}_stop_program with its name or process id. taskkill, Stop-Process and kill are always refused; do not try them.
-A program with a window does not end by itself: start it only when you must, and end it with that tool. To test it, call its functions instead.
+A program with a window does not end by itself: start it only to try it, and end it with that tool.
 When a program seems to hang, look first with {name}_system_status: no load and no answer means that it waits for something, full load means an endless loop. Find the cause in the code and repair it, then end the program and start it again. Do not end programs that you did not start only because they are busy.
 """
 RUN_HINT = """Your own shell tool is Windows PowerShell 5.1: there "&&", "||", "head", "grep" and "export" do not work. For commands of cmd or batch files, for "&&", and for programs that take long or go on running, use the tool {name}_run_command and name the shell: powershell, cmd or pwsh.
@@ -265,7 +266,7 @@ class ToolServer:
             return {}
         if method == "tools/list":
             return {"tools": [{"name": name, "description": entry[0]["function"]["description"], "inputSchema": entry[0]["function"]["parameters"],
-                               "annotations": {"readOnlyHint": name not in ("delete_files", "stop_program", "run_command")}} for name, entry in self.tools.items()]}
+                               "annotations": {"readOnlyHint": name not in ("delete_files", "stop_program", "run_command", "run_tests", "program_window")}} for name, entry in self.tools.items()]}
         if method != "tools/call":
             raise KeyError(method)
         name, arguments = params.get("name"), params.get("arguments")

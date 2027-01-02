@@ -66,8 +66,9 @@ It is good when: {check}
 
 {facts}
 - Read the code it is about first. Then change the files; do not only describe the change. Keep everything that works already.
-- Do not write or run tests: the app runs the existing ones after your work, and what passed before has to pass again. Try the changed function once with a short command and look at what really comes out. Leave existing tests as they are.
-- Never start something that waits for input or runs forever. To test such code, move the logic into a function.
+- Try your work and look at what really comes out: run the tests with the tool app_run_tests and repair what you broke. The app runs them again after your work, and what passed before has to pass again. New tests only when the step needs them; never delete, skip or weaken existing ones.
+- When you do not know a command, or one failed, look it up with app_find_command instead of guessing.
+- Never start something that waits for input. A program with a window: start it with app_run_command and background=yes, use it with app_program_window, and end it with app_stop_program.
 - {installed} Do not use Git: the app keeps the good steps itself.
 - Do not make extra files to try something, and no summaries: use a short command instead.{rules}
 - At the end answer in Thai language (ภาษาไทย) with one to three short sentences: what works now. Say honestly what does not."""

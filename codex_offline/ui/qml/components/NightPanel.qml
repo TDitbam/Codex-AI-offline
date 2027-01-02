@@ -242,7 +242,7 @@ Rectangle {
         Note { visible: panel.back; text: panel.s.backups.length ? "โปรแกรมทำจุดย้อน (tag) ไว้ทุกครั้งก่อน AI เริ่ม กดแล้วจะถามยืนยันก่อน" : "ยังไม่มีจุดย้อน จะมีหลังให้ AI เริ่มทำครั้งแรกในโปรเจกต์ที่ใช้ Git" }
         }
         Text { objectName: "nightNote"; visible: text.length > 0; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.warning; text: panel.s.night_note; textFormat: Text.PlainText }
-        Note { visible: panel.more || panel.windowHeight > Theme.px(720); text: (panel.s.is_admin ? "ตอนนี้มีสิทธิ์ admin โค้ดที่ AI เขียนจะรันด้วยสิทธิ์นี้ " : "") + "AI แก้ไฟล์และรันคำสั่งเองโดยไม่ถาม หลังทุกขั้นจะลองเปิดโปรแกรมและรัน test ข้อที่เคยผ่านต้องยังผ่าน ผิดซ้ำ 2 รอบจะหาสาเหตุและวิธีแก้ก่อน ขั้นที่ไม่ผ่านจะถูกย้อน " + (panel.s.go_on ? "ครบรายการแล้ว AI จะคิดงานต่อเอง" : "ครบแล้วหยุดเอง") + " อย่าแก้ไฟล์ในโปรเจกต์นี้ระหว่างทำ และอย่าพับจอโน้ตบุ๊ก" }
+        Note { visible: panel.more || panel.windowHeight > Theme.px(720); text: (panel.s.is_admin ? "ตอนนี้มีสิทธิ์ admin โค้ดที่ AI เขียนจะรันด้วยสิทธิ์นี้ " : "") + "AI แก้ไฟล์ รันคำสั่ง รัน test และเปิดโปรแกรมที่ทำอยู่มาลองเองโดยไม่ถาม หลังทุกขั้นจะลองเปิดโปรแกรมและรัน test ข้อที่เคยผ่านต้องยังผ่าน ผิดซ้ำ 2 รอบจะหาสาเหตุและวิธีแก้ก่อน ขั้นที่ไม่ผ่านจะถูกย้อน " + (panel.s.go_on ? "ครบรายการแล้ว AI จะคิดงานต่อเอง" : "ครบแล้วหยุดเอง") + " อย่าแก้ไฟล์ในโปรเจกต์นี้ระหว่างทำ และอย่าพับจอโน้ตบุ๊ก" }
     }
     }
 }
