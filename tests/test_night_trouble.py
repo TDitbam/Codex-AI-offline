@@ -116,6 +116,15 @@ class WithGit(NightBase):
         self.assertNotIn("more.py", self.git("ls-tree", "--name-only", "main"))
         self.assertIn("more.py", self.git("ls-tree", "--name-only", "HEAD"))
 
+    def test_goes_on_after_the_owner_changed_the_branch(self):
+        self.go(self.write("more.py", "y = 2\n"), jobs=["ก"])
+        self.plan.add("ข")
+        self.plan.working(True)         # stopped in the middle, on the branch of the AI
+        self.git("switch", "-q", "main")
+        self.go(self.write("other.py", "y = 3\n"))
+        self.assertIn("เริ่มต่อจากตรงนี้", self.notices())
+        self.assertEqual((self.states(), (self.root / "other.py").exists()), ([night.DONE] * 2, True))
+
     def test_secrets_are_not_committed(self):
         (self.root / ".env").write_text("KEY=1")
         with self.assertRaisesRegex(night.Broken, r"\.env"):

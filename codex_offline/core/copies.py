@@ -40,6 +40,10 @@ class Copy:
         except (OSError, KeyError, ValueError, zipfile.BadZipFile) as error:
             raise ToolError("เปิดสำเนาของโปรเจกต์ไม่ได้: %s" % error) from error
 
+    def branch(self):
+        """The Git branch this copy belongs to, "" without Git, or None when there is no copy."""
+        return str(self._load()[0].get("branch", "")) if self.path.is_file() else None
+
     def restore(self, workspace, branch=""):
         """Returns (paths that were put back, folder with what was there before or ""); raises ToolError."""
         if not self.path.is_file():

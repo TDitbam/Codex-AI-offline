@@ -184,9 +184,11 @@ class Worker:
         """Take back what a power cut left half done, then remember this state as the good one."""
         try:
             if self.plan.interrupted:
-                branch = git.current_branch(self.workspace)
-                paths, aside = self.copy.restore(self.workspace, branch)
-                self.emit("notice", ("ครั้งก่อนหยุดกลางงาน จึงย้อน %d ไฟล์กลับไปที่ขั้นล่าสุดที่ผ่าน" % len(paths) + (" ของที่ค้างไว้เก็บอยู่ที่ " + aside if aside else ""))
+                branch, was = git.current_branch(self.workspace), self.copy.branch()
+                elsewhere = was is not None and was != branch
+                # On another branch the half done work is not here: nothing to take back, and no reason to stop.
+                paths, aside = ([], "") if elsewhere else self.copy.restore(self.workspace, branch)
+                self.emit("notice", "ครั้งก่อนหยุดกลางงานที่ branch %s ตอนนี้อยู่ที่ %s จึงเริ่มต่อจากตรงนี้ ไม่ย้อนอะไร" % (was or "(ไม่มี)", branch or "(ไม่มี)") if elsewhere else ("ครั้งก่อนหยุดกลางงาน จึงย้อน %d ไฟล์กลับไปที่ขั้นล่าสุดที่ผ่าน" % len(paths) + (" ของที่ค้างไว้เก็บอยู่ที่ " + aside if aside else ""))
                           if paths else "ครั้งก่อนหยุดกลางงาน แต่ไม่มีไฟล์ไหนค้าง")
                 self.emit("opencode_changed", paths)
                 self.plan.working(False)
