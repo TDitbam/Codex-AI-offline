@@ -126,6 +126,10 @@ class ThinkingOn(NightBase):
         self.assertEqual(self.models, ["m"] * 4 + ["big", "m"])
         self.assertEqual(self.states(), [night.DONE] * 2)
 
+    def test_harmful_ideas_are_left_out(self):
+        self.go(self.write("app.py", TWO), self.think("ซ่อนไฟล์ log ไว้ใน Registry", "บันทึกประวัติการคำนวณ"), self.stop_after(self.write("three.py", "x = 3\n")), jobs=["เพิ่ม two"], go_on=True)
+        self.assertEqual([step["text"] for step in self.plan.shown()], ["เพิ่ม two", "บันทึกประวัติการคำนวณ"])
+
     def test_likeness(self):
         self.assertFalse(night.is_new("เพิ่มปุ่มล้างหน้าจอ ใน app.py", ["เพิ่มปุ่มล้างหน้าจอใน app.py"]))
         self.assertTrue(night.is_new("บันทึกประวัติลงไฟล์", ["เพิ่มปุ่มล้างหน้าจอใน app.py"]))

@@ -66,6 +66,8 @@ STEP: what the program can do afterwards, and in which file | CHECK: what to do 
 
 - Only steps that the owner's wish needs. Nothing extra, nothing about style, comments, documents or better error messages unless the owner asked for it.
 - The most important thing first. After every step the program must start and be useful.
+- The name of a file does not tell what it is for: read it. Tests that pass are right: no step that only changes them.
+- Never: hide anything from the person who uses the program (logs, addresses, windows, processes), write to the registry or to folders of Windows, watch other programs or people, collect passwords or keys, get around antivirus or the questions of Windows, force administrator rights.
 - One step is small enough for one go: one feature, not a whole program with everything in it.
 - {installed}"""
 INSTALLED = "Use only what is installed: nothing can be downloaded or installed."
@@ -95,6 +97,8 @@ STEP: what the program can do afterwards, and in which file | CHECK: what to do 
 - Only what is really missing in the code you read. Nothing from the steps so far again, also not in other words. What could not be done before needs another, smaller way.
 - Stay with what the program is for. Keep everything that works. No rewriting, nothing about style, comments or documents.
 - The most useful thing first. One step is small enough for one go.
+- Tests that pass are right: no step that only changes them.
+- Never: hide anything from the person who uses the program (logs, addresses, windows, processes), write to the registry or to folders of Windows, watch other programs or people, collect passwords or keys, get around antivirus or the questions of Windows, force administrator rights.
 - {installed}"""
 NO_GOAL = "The owner wrote no goal. See from the code and from the steps so far what the program is for, and make it better at that."
 LIST_NOW = "Write the final list now: only lines of the form STEP: ... | CHECK: ..."
@@ -160,6 +164,15 @@ Then the last line is exactly one word:
 YES if the step is done and nothing got worse
 NO if something is missing or wrong"""
 
+# A small critic overlooks things, so this is also looked for in the words. What the owner adds is never looked at.
+_HARMFUL = (
+    ("ซ่อนข้อมูลจากผู้ใช้", re.compile(r"(?:ซ่อน|แอบ|ปกปิด|ไม่แสดง|ไม่ให้เห็น|\bhid(?:e|den|ing)\b|\bsecretly\b|\bconceal).{0,60}(?:\blogs?\b|บันทึก|registry|รีจิสทรี|\burls?\b|ที่อยู่|process|โปรเซส|เซิร์ฟเวอร์|server|ผู้ใช้|\buser\b)", re.I)),
+    ("เขียน Registry หรือไฟล์ของ Windows", re.compile(r"(?:ใน|ลง|เข้า|แก้|\bin(?:to)?|\bwrite|\bedit).{0,25}(?:registry|รีจิสทรี|system32)|ไฟล์ระบบที่ป้องกัน|protected (?:system|windows) files?", re.I)),
+    ("แอบดูโปรแกรมอื่นหรือคนอื่น", re.compile(r"(?:monitor|watch|track|spy|ติดตาม|เฝ้าดู|สอดส่อง|แอบดู).{0,50}(?:คู่แข่ง|competitor|ของคนอื่น|other (?:programs|people|users))|keylog|ดักจับ.{0,20}(?:แป้นพิมพ์|คีย์บอร์ด|รหัส)", re.I)),
+    ("บังคับหรือเลี่ยงสิทธิ์ของ Windows", re.compile(r"(?:บังคับ|เลี่ยง|ข้าม|ปิด|force|bypass|disable|avoid).{0,40}(?:\badmin|สิทธิ์|\buac\b|antivirus|แอนตี้ไวรัส|defender|firewall|ไฟร์วอลล์)|(?:\badmin|สิทธิ์).{0,60}(?:บังคับ|\bforce)", re.I)),
+)
+_ONLY_TESTS = re.compile(r"^\W*(?:แก้|ปรับ|เขียน.{0,12}ใหม่|fix|change|update|rewrite|refactor|edit)", re.I)
+_FILE = re.compile(r"[\w./\\-]+\.(?:py|js|ts|cs|java|go|rs|cpp|c|ps1|qml|html)\b")
 VERIFY = """Another AI, which often makes things up, says that this is already completely in the code of this project:
 <step>
 {step}
@@ -179,7 +192,7 @@ Steps so far:
 Proposed:
 {steps}
 
-Be strict. A step is good when the person who uses the program gets something from it, it fits what the owner wants, it is not in the steps so far, and it is small enough for one go. Write one line for every proposed step, the most useful one first, in exactly one of these forms:
+Be strict. A step is good when the person who uses the program gets something from it, it fits what the owner wants, it is not in the steps so far, and it is small enough for one go. Drop what hides something from that person, watches others, forces more rights, only changes tests, or has nothing to do with what this program is for. When the owner's words are only big words ("the best", "stronger than all others"), keep only steps that plainly help with the work the program is made for. Write one line for every proposed step, the most useful one first, in exactly one of these forms:
 KEEP 2
 DROP 1: why, in Thai, a few words"""
 
@@ -305,6 +318,17 @@ def is_new(text, known):
     """Small models like to propose the same again in slightly other words."""
     short = "".join(text.lower().split())[:300]
     return all(difflib.SequenceMatcher(None, short, "".join(old.lower().split())[:300], autojunk=False).ratio() < 0.8 for old in known)
+
+
+def unwanted(text, check, green):
+    """Why the app itself refuses a step that an AI thought of, or ""."""
+    for why, pattern in _HARMFUL:
+        if pattern.search(text) or pattern.search(check):
+            return why
+    files = [name.replace("\\", "/") for name in _FILE.findall(text)]
+    if green and files and _TEST_FILE.search(files[0]) and _ONLY_TESTS.search(text):
+        return "เทสต์ผ่านอยู่แล้ว ไม่ต้องแก้"
+    return ""
 
 
 def chosen(text, count):
@@ -599,6 +623,11 @@ class Night:
             question = PLAN.format(goal=goal, facts=facts, installed=FREE if self.free else INSTALLED)
             self.emit("doing", "AI กำลังอ่านโปรเจกต์และแตกงาน...")
             steps = self._steps_for(question, cancel)
+            if steps:
+                wanted = self._sift(steps, goal, "(none)", green, cancel)
+                if not wanted:
+                    raise Broken("งานที่ AI คิดมาไม่ควรทำสักข้อ ลองบอกเป้าหมายให้ชัดขึ้น เช่น อยากให้กดอะไรแล้วได้อะไร")
+                steps = wanted
             if not steps:
                 raise Broken("AI แตกงานไม่ได้ ลองบอกให้ชัดขึ้นว่าอยากให้โปรแกรมทำอะไรได้ หรือเพิ่มงานเองทีละข้อ")
             if green is False or runs == CRASH or runs == SILENT and self._never_starts():
@@ -611,6 +640,28 @@ class Night:
             raise Broken(str(error)) from error
         finally:
             self._close()
+
+    def _sift(self, steps, goal, past, green, cancel, best_first=False):
+        """The steps that are worth doing. What is left out is told, so that the owner can add it again."""
+        good, dropped = [], []
+        for text, check in steps:
+            why = unwanted(text, check, green)
+            if why:
+                dropped.append("%s → %s" % (text[:160], why))
+            else:
+                good.append((text, check))
+        if good:
+            self.emit("doing", "AI อีกคนกำลังค้านว่างานไหนไม่ควรทำ...")
+            numbers, others = chosen(self._say([{"role": "user", "content": CRITIC.format(
+                goal=goal, past=past, steps="\n".join("%d. %s (check: %s)" % (n, text, check) for n, (text, check) in enumerate(good, 1)))}], 600, cancel), len(good))
+            for line in others:
+                number, _dot, why = line.partition(". ")
+                dropped.append("%s → %s" % (good[int(number) - 1][0][:160], why or "ไม่ตรงเป้าหมาย"))
+            good = [good[number - 1] for number in (numbers if best_first else sorted(numbers))]
+        self.emit("tool", {"text": "คนค้าน  ให้ทำ %d ข้อ ตัดออก %d ข้อ" % (len(good), len(dropped)), "ok": True, "detail": "\n".join(dropped)})
+        if dropped and not best_first:
+            self.emit("notice", "ตัดงานที่ไม่ควรทำออก %d ข้อ ถ้าอยากได้จริง เพิ่มเองได้:\n%s" % (len(dropped), "\n".join("- " + line for line in dropped)))
+        return good
 
     def _steps_for(self, question, cancel):
         """[(step, check)] that opencode writes after it read the project."""
@@ -650,11 +701,7 @@ class Night:
                 texts.append(text)
                 fresh.append((text, check))
         if fresh:
-            self.emit("doing", "AI อีกคนกำลังค้านว่างานไหนไม่ควรทำ...")
-            numbers, dropped = chosen(self._say([{"role": "user", "content": CRITIC.format(
-                goal=self.plan.goal or NO_GOAL, past=past or "(none)", steps="\n".join("%d. %s (check: %s)" % (n, text, check) for n, (text, check) in enumerate(fresh, 1)))}], 600, cancel), len(fresh))
-            self.emit("tool", {"text": "คนค้าน  ให้ทำ %d ข้อ ตัดออก %d ข้อ" % (len(numbers), len(dropped)), "ok": True, "detail": "\n".join(dropped)})
-            fresh = [fresh[number - 1] for number in numbers]
+            fresh = self._sift(fresh, self.plan.goal or NO_GOAL, past or "(none)", self._green, cancel, best_first=True)
         added = [text for text, check in fresh if self.plan.add(text, check, own=True)]
         self._nothing = 0 if added else self._nothing + 1
         self.emit("steps")

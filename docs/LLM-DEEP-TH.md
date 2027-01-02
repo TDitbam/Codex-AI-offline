@@ -79,6 +79,7 @@
 ### 3.4 เขียนโค้ด 24 ชม. (ทดลอง)
 
 - **1. แตกงาน** ต้องมีเป้าหมาย AI อ่านโปรเจกต์และเขียน 1 ถึง 8 ขั้น พร้อมวิธีเช็ก ของเดิมพังจะมีขั้นซ่อมนำหน้า มีโค้ดแต่ไม่มีเทสต์จะมีขั้นเขียนเทสต์นำหน้า
+- แผนที่ AI คิดถูกคัดก่อนถึงเจ้าของ: โปรแกรมตัดงานที่ซ่อนข้อมูลจากผู้ใช้ เขียน Registry แอบดูโปรแกรมอื่น บังคับสิทธิ์ หรือแก้แค่เทสต์ที่ผ่านอยู่ (`unwanted`) แล้วคนค้านตัดงานนอกเป้าหมาย ข้อที่ตัดแสดงพร้อมเหตุผล เจ้าของเพิ่มกลับเองได้ (หลัง 0.12.2)
 - **2. เริ่มทำ** ทำทีละขั้น แต่ละขั้น: opencode ลงมือ → โปรแกรมตรวจโค้ด ดูว่าเทสต์เดิมไม่หาย รันเทสต์ ลองเปิดโปรแกรม 8 วินาที → AI ตรวจทานว่าตรงกับขั้นไหม
 - ถ้าไม่มีตัวช่วย: ไม่ผ่านส่งกลับไปแก้ไม่เกิน 3 รอบ ยังไม่ผ่านย้อนทั้งขั้น ลองใหม่อีกครั้ง แล้วข้าม ถ้ามีตัวช่วย ดู "ใครทำอะไร"
 - Ollama ล่มจะรอแล้วลองใหม่ ไม่นับเป็นความผิดของขั้นนั้น
@@ -244,7 +245,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `codex_offline/core/git.py` | Git for the project: a branch of its own for what the AI does alone. | find_git, environment, put_away, push, start_branch, current_branch, commit |
 | `codex_offline/core/hotkeys.py` | Keyboard keys that work in every program (RegisterHotKey). From Streamer Suite. | tidy, problem, codes, key_name, HotkeyListener |
 | `codex_offline/core/images.py` | Making pictures on this PC with stable-diffusion.cpp and the Z-Image-Turbo model. | engine_folder, engine, missing, ready, need, download, draw, new_name |
-| `codex_offline/core/night.py` | The mode for 24 hours: the owner says what they want, agrees to a list of steps, and opencode does one after the other. | Broken, Stumbled, Stuck, Plan, steps_in, is_new, chosen, verdict, try_start, weakened, scratch, Night, keep_awake |
+| `codex_offline/core/night.py` | The mode for 24 hours: the owner says what they want, agrees to a list of steps, and opencode does one after the other. | Broken, Stumbled, Stuck, Plan, steps_in, is_new, unwanted, chosen, verdict, try_start, weakened, scratch, Night, keep_awake |
 | `codex_offline/core/ollama.py` | Small Ollama client (standard library only), based on Streamer Suite's core/local_ai.py. | OllamaError, OllamaUnavailable, Cancelled, CancelToken, parse_url, is_cloud, OllamaClient |
 | `codex_offline/core/opencode.py` | Lets opencode (https://opencode.ai, MIT) do a whole job by itself, with a model of Ollama on this PC. | Unready, folder, program, download, config, Server, row, run |
 | `codex_offline/core/process.py` | Starting other programs from the packaged EXE. | clean_env, popen, Group |
