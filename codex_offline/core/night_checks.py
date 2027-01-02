@@ -23,7 +23,7 @@ def try_start(workspace, command, cancel):
         return CRASH, output
     if output.endswith("(stopped after %d seconds)" % START_SECONDS) or "EOFError" in output[-300:]:
         return RUNS, output
-    if code and "usage" not in output.lower():
+    if code and code != 0 and ("usage" not in output.lower()):
         return CRASH, output
     return (RUNS if output else SILENT), output
 
