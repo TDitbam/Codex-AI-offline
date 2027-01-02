@@ -32,7 +32,7 @@ from ..core.store import Store
 from ..core.voice import SYSTEMS, Voice
 from ..core.web import unlock_key, Web
 from ..core.workspace import ToolError
-from .common import CONTEXT_SIZES, HELPER, KEY_ACTIONS, LEAST_CONTEXT, MODES, OFFLINE, PREFERRED, WEB
+from .common import CLOUD_FIRST, CONTEXT_SIZES, HELPER, KEY_ACTIONS, LEAST_CONTEXT, MODES, OFFLINE, PREFERRED, WEB
 from .models import RowsModel
 from .part_app import AppPart
 from .part_chats import ChatPart
@@ -85,12 +85,13 @@ class Backend(QObject, AppPart, PicturePart, ProjectPart, ChatPart, NightPart):
         self._expanded, self._update_page = set(), update.PAGE
         settings = self.store.settings
         self.voice = Voice(lambda system: system not in settings["tts_off"], lambda system: system in settings["tts_mic"])
+        self._cloud = []        # names of the free models in the cloud
         self._reached = None    # was Ollama there at the last look?
         self._state = {
             "version": __version__, "mode": settings["mode"] if settings["mode"] in MODES else "chat",
             "busy": False, "status": "", "stats": "", "online": False, "models": [], "model": "", "helper": "",
             "num_ctx": settings["num_ctx"], "contexts": list(CONTEXT_SIZES), "think": settings["think"], "can_think": False, "can_see": False, "images": [],
-            "free": settings["free"], "run_as_admin": settings["run_as_admin"], "is_admin": is_admin(),
+            "free": settings["free"], "cloud": settings["cloud"], "cloud_note": "", "run_as_admin": settings["run_as_admin"], "is_admin": is_admin(),
             "tts_on": self._tts_on(), "tts_mic": settings["tts_mic"], "tts_note": "",
             "workspace": "", "project_name": Path(settings["workspace"]).name, "session": "", "can_undo": False, "undo_count": 0,
             "file": "", "file_error": "", "dirty": False, "rules": "", "log_on": False, "log_file": "",
@@ -167,6 +168,8 @@ class Backend(QObject, AppPart, PicturePart, ProjectPart, ChatPart, NightPart):
                 if before is not False:
                     self.voice.say("ollama_lost")
                 self._update(online=False, models=[], status=OFFLINE if isinstance(error, OllamaUnavailable) else str(error))
+                if self._in_cloud():
+                    self._show_model()
                 return
             if before is False:
                 self.voice.say("ollama_ready")
@@ -175,10 +178,30 @@ class Backend(QObject, AppPart, PicturePart, ProjectPart, ChatPart, NightPart):
             self._show_model()
 
         self._background(client.models, done)
+        if self._state["cloud"]:
+            self.refreshCloud()
+
+    def _in_cloud(self):
+        return self._state["cloud"] and self._state["mode"] != "chat"
+
+    @Slot()
+    def refreshCloud(self):
+        """Ask opencode which free models there are. Nothing of the user is sent for that."""
+        def done(names, error):
+            self._cloud = names or []
+            self._update(cloud_note=str(error) if error is not None else "")
+            self._show_model()
+        self._update(cloud_note="กำลังดูรายชื่อโมเดล cloud...")
+        self._background(lambda: opencode.cloud_models(self.store.folder / "opencode-models"), done)
 
     def _show_model(self):
         """The model of this mode: the one the user picked, else a good guess. opencode needs one that can use tools."""
         mode = self._state["mode"]
+        if self._in_cloud():        # never a local one instead without a word, and never the other way round
+            saved = self.store.settings["cloud_model"]
+            name = saved if saved in self._cloud else next((name for name in CLOUD_FIRST if name in self._cloud), self._cloud[0] if self._cloud else "")
+            self._update(models=self._cloud, model=name, can_think=False, can_see=False, can_draw=False, helper="")
+            return
         sizes = {model["name"]: model["size"] for model in self._models if mode == "chat" or model["tools"]}
         saved = self.store.settings[MODES[mode]]
         name = saved if saved in sizes else next((name for name in PREFERRED[mode] if name in sizes), "")
@@ -210,12 +233,15 @@ class Backend(QObject, AppPart, PicturePart, ProjectPart, ChatPart, NightPart):
     @Slot(str, "QVariant")
     def setSetting(self, key, value):
         if key == "model":
-            if value in self._state["models"]:
+            if value in self._state["models"] and self._in_cloud():
+                self.store.set("cloud_model", value)
+                self._show_model()
+            elif value in self._state["models"]:
                 self.store.set(MODES[self._state["mode"]], value)
                 self._show_model()
             return
         if key == "helper":
-            if not self._state["busy"] and (value == "off" or value in self._state["models"]):
+            if not self._state["busy"] and not self._in_cloud() and (value == "off" or value in self._state["models"]):
                 self.store.set("helper", value)
                 self._show_model()
             return
@@ -223,14 +249,20 @@ class Backend(QObject, AppPart, PicturePart, ProjectPart, ChatPart, NightPart):
             value = int(value)
         elif key == "ui_scale":
             value = min(max(int(value), 80), 250) if int(value) else 0
-        elif key == "free" and self._state["busy"]:
+        elif key in ("free", "cloud") and self._state["busy"]:
             return
-        elif key in ("think", "web", "free", "go_on", "push_first", "update_auto", "to_tray", "notify"):
+        elif key in ("think", "web", "free", "cloud", "go_on", "push_first", "update_auto", "to_tray", "notify"):
             value = bool(value)
         else:
             return
         self.store.set(WEB[self._state["mode"]] if key == "web" else key, value)
         self._update(**{key: value})
+        if key == "cloud":
+            self._cloud = []
+            self._update(cloud_note="")
+            self._show_model()
+            if value:
+                self.refreshCloud()
         if key == "go_on" and self._night is not None:
             self._night.go_on = value
 
@@ -259,9 +291,10 @@ class Backend(QObject, AppPart, PicturePart, ProjectPart, ChatPart, NightPart):
     def _problem(self):
         """Why opencode cannot start now, or ""."""
         state = self._state
-        return OFFLINE if not state["online"] else \
+        return OFFLINE if not state["online"] and not self._in_cloud() else \
             "เลือกโฟลเดอร์โปรเจกต์ก่อน" if self.workspace is None else \
             "ต้องดาวน์โหลด opencode ก่อน" if state["opencode"] != "ready" else \
+            state["cloud_note"] or "ยังไม่มีโมเดล cloud ให้ใช้" if not state["model"] and self._in_cloud() else \
             "ไม่มีโมเดลที่ใช้เครื่องมือได้ ลงได้ด้วย ollama pull gemma4:12b" if not state["model"] else \
             "บันทึกไฟล์ที่เปิดแก้อยู่ก่อน" if state["dirty"] else ""
 
@@ -334,7 +367,8 @@ class Backend(QObject, AppPart, PicturePart, ProjectPart, ChatPart, NightPart):
         asked = question + ("\n\n(Follow the rules in CODEX.md.)" if (workspace.root / "CODEX.md").is_file() else "") + "\n\n(Answer in %s, in a few short lines.)" % ("Thai language (ภาษาไทย)" if re.search("[\u0e00-\u0e7f]", question) else "the language of this request")
         before = workspace.snapshot(cancel)
         try:
-            OllamaClient(self.store.settings["url"]).unload(state["model"])       # a second copy of the model does not fit beside it
+            if not opencode.is_cloud(state["model"]):
+                OllamaClient(self.store.settings["url"]).unload(state["model"])       # a second copy of the model does not fit beside it
         except OllamaError as error:
             log.info("Could not unload the model: %s", error)
         try:

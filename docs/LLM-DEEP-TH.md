@@ -1,4 +1,4 @@
-# Codex AI Offline 0.12.11 | เอกสารเชิงลึกสำหรับ AI
+# Codex AI Offline 0.12.12 | เอกสารเชิงลึกสำหรับ AI
 
 เอกสารนี้ทำให้ AI เช่น Google Gemini และ NotebookLM เข้าใจโปรแกรมสามด้าน คือวิธีใช้ กลไกข้างใน และการไล่แก้ปัญหา ภาคผนวกท้ายไฟล์สร้างจากโค้ดด้วย `tools/make_llm_doc.py` ถ้าใส่ใน NotebookLM ให้ลบฉบับเก่าออกก่อน เพราะ 0.10.0 ลบระบบเดิมไปมาก
 
@@ -214,6 +214,8 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `web` | `false` |
 | `web_code` | `true` |
 | `free` | `false` |
+| `cloud` | `false` |
+| `cloud_model` | `""` |
 | `go_on` | `true` |
 | `push_first` | `false` |
 | `web_key` | `""` |
@@ -256,7 +258,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `codex_offline/core/night_texts.py` | What the night says to the models. Only words; who says them when is in night.py. |  |
 | `codex_offline/core/night_worker.py` | The tools of the night: opencode, the models, looking at the program, and taking work back. | Broken, Stumbled, Stuck, Worker |
 | `codex_offline/core/ollama.py` | Small Ollama client (standard library only), based on Streamer Suite's core/local_ai.py. | OllamaError, OllamaUnavailable, Cancelled, CancelToken, parse_url, is_cloud, OllamaClient |
-| `codex_offline/core/opencode.py` | Lets opencode (https://opencode.ai, MIT) do a whole job by itself, with a model of Ollama on this PC. | Unready, folder, program, download, config, Server, row, run |
+| `codex_offline/core/opencode.py` | Lets opencode (https://opencode.ai, MIT) do a whole job by itself, with a model of Ollama on this PC. | Unready, folder, program, download, is_cloud, cloud_models, Cloud, config, Server, row, run |
 | `codex_offline/core/process.py` | Starting other programs from the packaged EXE. | clean_env, popen, Group |
 | `codex_offline/core/project.py` | What a project tells the AI: its rules file, and a guess of how it is started. | python_of, is_itself, about_itself, rules_file, create_rules, suggest_start |
 | `codex_offline/core/shells.py` | Running a command for the AI in any shell of Windows: PowerShell, cmd and PowerShell 7. | decode, refusal, arguments, Runner |

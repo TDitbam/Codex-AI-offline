@@ -85,6 +85,22 @@ class Running(Base):
         self.run_it(session="ses_1")
         self.assertIn("--session", json.loads((self.home / "state.json").read_text())["argv"])
 
+    def test_in_the_cloud(self):
+        FakeServer.last = None
+        ask = lambda: opencode.run("go", self.root, "opencode/a-free", 8192, False, self.home, lambda *_event: None, self.cancel)
+        ask()
+        seen = json.loads((self.home / "state.json").read_text())
+        self.assertIsNone(FakeServer.last)      # nothing is loaded on this PC
+        self.assertEqual(seen["argv"][seen["argv"].index("--model") + 1], "opencode/a-free")
+        self.assertEqual(seen["proxy"], opencode.DEAD_PROXY)        # commands stay off the internet
+        made = json.loads((self.home / "config/opencode/opencode.json").read_text())
+        self.assertEqual([rule["resource"] for rule in made["policies"] if rule["effect"] == "allow"], ["opencode"])
+        self.assertNotIn("providers", made)
+        local = opencode.config("m", "http://127.0.0.1:5", 8192, False)
+        self.assertEqual([rule["resource"] for rule in local["policies"] if rule["effect"] == "allow"], ["ollama"])     # never by accident
+        for text, waits in (("429 Too Many Requests", True), ("Free usage limit reached", True), ("fetch failed", True), ("invalid tool input", False), ("line 1500 is wrong", False)):
+            self.assertEqual(bool(opencode.CLOUD_TROUBLE.search(text)), waits, text)
+
     def test_stop(self):
         threading.Timer(1.5, self.cancel.set).start()
         started = time.monotonic()

@@ -26,6 +26,7 @@ from .night_plan import DOING, DONE, FAILED, is_new, MAX_DIFF, MAX_STEPS, Plan, 
 from .night_texts import CORRECT, CRITIC, DO, FREE, IDLE, INSTALLED, JUDGE, LIST_NOW, LOOK_FOR, MORE, NO_GOAL, PLAN, REFEREE, REPAIR, REPAIR_FIRST, SURE, VERIFY
 from .night_worker import Broken, STRIKES, Stuck, Stumbled, Worker
 from .ollama import Cancelled, OllamaError
+from .opencode import is_cloud
 from .project import rules_file
 from .worklog import clean, FOLDER
 from .workspace import ToolError
@@ -347,7 +348,7 @@ class Night(Worker):
                 except OllamaError as error:
                     kept = -1       # a round without Ollama says nothing about the ideas
                     self._close()
-                    self.emit("notice", "Ollama มีปัญหา จะลองใหม่ใน %d วินาที: %s" % (delay, error))
+                    self.emit("notice", "%s มีปัญหา จะลองใหม่ใน %d วินาที: %s" % ("Cloud" if is_cloud(self.model) else "Ollama", delay, error))
                     self._wait(delay, cancel)
                     delay = min(delay * 2, LONGEST_WAIT)
         finally:

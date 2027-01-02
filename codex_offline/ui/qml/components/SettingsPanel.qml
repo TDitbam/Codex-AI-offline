@@ -187,6 +187,13 @@ Popup {
                 Note { text: "เปิดโปรแกรมใหม่ทันที และขอสิทธิ์ทุกครั้งที่เปิด คำสั่งที่ AI รันและโค้ดที่ AI เขียนจะได้สิทธิ์ admin ด้วย" }
                 Line {}
 
+                // ----- cloud -----
+                AppSwitch { objectName: "cloudSwitch"; label: "ใช้โมเดล cloud ฟรีของ opencode ในโหมดเขียนโค้ด"; checked: panel.s.cloud; enabled: !panel.s.busy && panel.s.opencode === "ready"; onToggled: Backend.setSetting("cloud", checked) }
+                Note { color: panel.s.cloud ? Theme.warning : Theme.muted
+                       text: "เปิดแล้วโค้ดและไฟล์ที่ AI อ่านจะถูกส่งออกไปนอกเครื่อง บางโมเดลเก็บข้อมูลไปพัฒนาต่อ อย่าเปิดกับงานที่มีรหัสผ่านหรือข้อมูลส่วนตัว ไม่ต้องล็อกอิน แต่มีโควตา และโมเดลฟรีเปลี่ยนได้ตลอด แชทปกติยังใช้โมเดลในเครื่อง" }
+                Note { visible: text !== ""; text: panel.s.cloud_note }
+                Line {}
+
                 // ----- no rules -----
                 AppSwitch { objectName: "freeSwitch"; label: "ไม่จำกัด AI ในโหมดเขียนโค้ด"; checked: panel.s.free; enabled: !panel.s.busy; onToggled: Backend.setSetting("free", checked) }
                 Note { color: panel.s.free ? Theme.warning : Theme.muted

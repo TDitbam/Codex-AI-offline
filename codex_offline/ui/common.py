@@ -5,6 +5,7 @@ WEB = {"chat": "web", "code": "web_code", "night": "web_code"}      # where the 
 CONTEXT_SIZES = (8192, 16384, 32768, 65536, 131072)
 LEAST_CONTEXT = 16384       # for opencode: its own instructions are long
 PREFERRED = {"chat": ("qwen3.5:4b",), "code": ("qwen3.5:4b",), "night": ("qwen3.5:4b",)}
+CLOUD_FIRST = ("opencode/deepseek-v4.1-flash-free", "opencode/hy4-flash-free", "opencode/big-pickle")     # tried, and the first two say that they keep nothing
 HELPER = "gemma4:12b"      # steps in when the model of the night goes wrong
 MAX_ROWS = 400              # a whole night in one chat would be slow
 # What keys can do everywhere.

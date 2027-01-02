@@ -113,9 +113,10 @@ ApplicationWindow {
                     onOpenRules: root.leaveFile(function() { Backend.openRules() })
                     onOpenLog: root.leaveFile(function() { Backend.openLog() })
                 }
+                AppButton { objectName: "cloudButton"; kind: "cyan"; label: "Cloud: เปิด"; visible: !root.talk && root.s.cloud; onClicked: settings.open() }
                 AppButton { objectName: "freeButton"; kind: "danger"; label: "ไม่จำกัด AI: เปิด"; visible: !root.talk && root.s.free; onClicked: settings.open() }
                 AppButton { objectName: "undoButton"; kind: "ghost"; label: "ย้อนงานล่าสุด (" + root.s.undo_count + " ไฟล์)"; visible: !root.talk && root.s.can_undo; enabled: !root.s.busy; onClicked: Backend.undoTask() }
-                AppButton { kind: "cyan"; label: "เปิด Ollama"; visible: !root.s.online; onClicked: Backend.startOllama() }
+                AppButton { kind: "cyan"; label: "เปิด Ollama"; visible: !root.s.online && (root.talk || !root.s.cloud); onClicked: Backend.startOllama() }
             }
             Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
 

@@ -59,6 +59,8 @@ class Worker:
 
     def _ollama(self, cancel):
         """One Ollama of our own for the whole night: loading the model again for every question costs minutes."""
+        if opencode.is_cloud(self.model):
+            return opencode.Cloud()
         if self._server is None or not self._server.alive():
             self._close()
             try:
@@ -142,6 +144,12 @@ class Worker:
 
     def _say(self, messages, length, cancel):
         """One answer without tools."""
+        if opencode.is_cloud(self.model):
+            asked = "\n\n".join(("(You answered before:)\n" if message["role"] == "assistant" else "") + message["content"] for message in messages)
+            _session, answer, problem = opencode.run(asked, self.workspace.root, self.model, self.num_ctx, False, self.home, lambda kind, value=None: None, cancel, limit=300, look_only=True)
+            if problem:
+                raise opencode.Unready(problem)
+            return answer.strip()
         answer, _stats = OllamaClient(self._ollama(cancel).url).chat(self.model, messages, None, {"num_ctx": self.num_ctx, "num_predict": length, "temperature": 0.1},
                                                                      None if self.think is None else False, None, None, cancel)
         return answer["content"].strip()

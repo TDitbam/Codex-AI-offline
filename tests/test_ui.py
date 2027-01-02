@@ -149,6 +149,27 @@ class Window(unittest.TestCase):
 
     # ----- the three modes -----
 
+    def test_cloud_only_when_switched_on(self):
+        names = ["opencode/big-pickle", "opencode/other-free"]
+        with mock.patch.object(opencode, "cloud_models", return_value=names) as look:
+            self.assertEqual((self.backend.state["cloud"], self.item("cloudButton").property("visible")), (False, False))
+            look.assert_not_called()
+            try:
+                self.backend.setSetting("cloud", True)
+                self.assertEqual(self.backend.state["model"], "")       # not a local one meanwhile
+                self.wait(lambda: self.backend.state["model"])
+                self.assertEqual((self.backend.state["models"], self.backend.state["model"], self.item("cloudButton").property("visible")), (names, names[0], True))
+                self.backend.setSetting("model", names[1])
+                self.assertTrue(self.backend.send("x"))
+                self.idle()
+                self.assertEqual(self.asked[-1][2], names[1])
+                self.mode("chat")
+                self.assertEqual((self.backend.state["model"], self.item("cloudButton").property("visible")), ("coder:1b", False))
+                self.mode("code")
+            finally:
+                self.backend.setSetting("cloud", False)
+            self.assertEqual((self.backend.state["models"], self.backend.state["model"]), (["coder:1b"], "coder:1b"))
+
     def test_modes_have_their_own_models_chats_and_parts(self):
         seen = {}
         for name in ("chat", "code", "night"):

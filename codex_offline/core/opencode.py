@@ -6,12 +6,16 @@ allows it, it can search the web through this app, see tools.py. The rules
 look at the text of a command: a program that the AI wrote can still do anything when it runs.
 Everything it changed in the project can be taken back, see Workspace.adopt.
 ``free``: the user switched all of this off; then only the files of the project can be taken back.
+A model named "opencode/..." is not on this PC: it is one of the free ones in the cloud of opencode, only when the user switched
+that on. What opencode reads in the project then leaves the PC.
 """
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.request
@@ -33,6 +37,10 @@ ARCHIVE = ("opencode-%s-windows-x64.zip" % VERSION, "https://github.com/anomalyc
 SILENCE = 900       # seconds without any sign of life: it hangs
 MAX_CONTEXT = 32768     # more does not fit on a graphics card with 8 GB, and then everything crawls
 DEAD_PROXY = "http://127.0.0.1:9"
+CLOUD = "opencode/"
+CLOUD_HOSTS = ",opencode.ai,.opencode.ai,models.dev"     # with rules, only these get past the dead proxy
+# Not the fault of the job: waiting helps.
+CLOUD_TROUBLE = re.compile(r"\b(?:429|5\d\d)\b|rate.?limit|too many|quota|usage.?limit|free usage|overload|unavailable|network|ECONN|ENOTFOUND|fetch failed|unable to connect|timed? ?out", re.I)
 # Shell commands that are refused. The last matching rule wins.
 REFUSED = ("git", "gh", "rm", "rmdir", "rd", "del", "erase", "ri", "Remove-Item", "Clear-Content", "format", "diskpart", "curl", "wget", "iwr", "irm",
            "Invoke-WebRequest", "Invoke-RestMethod", "Start-BitsTransfer", "ssh", "scp", "winget", "choco", "scoop", "msiexec", "reg", "schtasks", "sc", "setx",
@@ -81,6 +89,43 @@ def download(show, cancel):
     archive.unlink()
 
 
+def is_cloud(model):
+    return model.startswith(CLOUD)
+
+
+def cloud_models(home):
+    """The free models in the cloud of opencode now; the list changes often. Others could cost money, so they are left out."""
+    start = program()
+    if start is None:
+        raise ToolError("ต้องดาวน์โหลด opencode ก่อน")
+    home = Path(home)       # a home of its own: no rules that hide them, no account
+    home.mkdir(parents=True, exist_ok=True)
+    env = {"XDG_%s_HOME" % name.upper(): str(home / name) for name in ("config", "data", "cache", "state")}
+    with tempfile.TemporaryFile() as output:
+        process = popen(start + ["models", "--standalone"], env, cwd=home, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.DEVNULL, **NO_WINDOW)
+        try:
+            process.wait(40)
+        except subprocess.TimeoutExpired:
+            _kill_tree(process)
+        output.seek(0)
+        names = output.read().decode("utf-8", "replace").split()
+    found = sorted(name for name in names if is_cloud(name) and (name.endswith("-free") or name == CLOUD + "big-pickle"))
+    if not found:
+        raise ToolError("ดูรายชื่อโมเดล cloud ไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง")
+    return found
+
+
+class Cloud:
+    """Stands where Server stands when nothing runs on this PC."""
+    url, process = "", None
+
+    def alive(self):
+        return True
+
+    def close(self):
+        pass
+
+
 def config(model, url, num_ctx, think, home="", mcp=None, free=False, look_only=False):
     # No protection: nobody is there to answer, others confuse small models, and ending programs by name ended this app too; for that there is a tool.
     # Its own web search asks the user first, so alone it is always cancelled; ours takes its place.
@@ -96,12 +141,13 @@ def config(model, url, num_ctx, think, home="", mcp=None, free=False, look_only=
         rules = always
     if look_only:
         rules = rules + [("edit", "*", "deny"), ("shell", "*", "deny")]
+    cloud = is_cloud(model)
     return {
         "$schema": "https://opencode.ai/config.json", "update": "disable", "formatter": False, "automations": False, "snapshots": False,
-        "policies": [{"action": "provider.use", "resource": "*", "effect": "deny"}, {"action": "provider.use", "resource": "ollama", "effect": "allow"}],
+        "policies": [{"action": "provider.use", "resource": "*", "effect": "deny"}, {"action": "provider.use", "resource": "opencode" if cloud else "ollama", "effect": "allow"}],
         "permissions": [dict(zip(("action", "resource", "effect"), rule)) for rule in rules],
-        "providers": {"ollama": {"settings": {"baseURL": url + "/v1"}, "models": {model: {
-            "limit": {"context": num_ctx, "output": num_ctx // 4}, "body": {} if think else {"reasoning_effort": "none"}}}}},
+        **({} if cloud else {"providers": {"ollama": {"settings": {"baseURL": url + "/v1"}, "models": {model: {
+            "limit": {"context": num_ctx, "output": num_ctx // 4}, "body": {} if think else {"reasoning_effort": "none"}}}}}}),
         **({"mcp": mcp} if mcp else {})}
 
 
@@ -197,7 +243,8 @@ def run(question, root, model, num_ctx, think, home, emit, cancel, session="", l
     num_ctx = min(num_ctx, MAX_CONTEXT)
     emit("doing", "กำลังเตรียม opencode...")
     own = server is None
-    server = server or Server(num_ctx, cancel)
+    cloud = is_cloud(model)
+    server = server or (Cloud() if cloud else Server(num_ctx, cancel))
     process = lent = None
     group = Group()
     try:
@@ -218,8 +265,8 @@ def run(question, root, model, num_ctx, think, home, emit, cancel, session="", l
         else:
             for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
                 env[name] = env[name.lower()] = DEAD_PROXY
-        env["NO_PROXY"] = env["no_proxy"] = "127.0.0.1,localhost"
-        arguments = start + ["run", "--standalone", "--auto", "--format", "json", "--model", "ollama/" + model] + (["--session", session] if session else [])
+        env["NO_PROXY"] = env["no_proxy"] = "127.0.0.1,localhost" + (CLOUD_HOSTS if cloud else "")
+        arguments = start + ["run", "--standalone", "--auto", "--format", "json", "--model", model if cloud else "ollama/" + model] + (["--session", session] if session else [])
         answer, problem, started, last, ended = "", "", time.monotonic(), [time.monotonic()], []
         with open(home / "last.log", "wb") as errors:
             process = popen(arguments + ["--", question], {**env, "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1"}, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors, **NO_WINDOW)
@@ -261,6 +308,8 @@ def run(question, root, model, num_ctx, think, home, emit, cancel, session="", l
         cancel.check()
         if not server.alive():
             raise Unready("Ollama ปิดไปกลางงาน")
+        if cloud and problem and CLOUD_TROUBLE.search(problem):
+            raise Unready("โมเดล cloud ใช้ไม่ได้ตอนนี้ (อาจครบโควตาฟรี หรือเน็ตมีปัญหา): " + problem[:300])
         if ended:
             problem = "opencode เงียบไปนานเกิน %d นาที จึงหยุดให้" % (SILENCE // 60) if ended[0] == "silent" else "opencode ใช้เวลาเกิน %d นาที จึงหยุดให้" % (limit // 60)
         elif problem or code:
