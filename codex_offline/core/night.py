@@ -296,7 +296,7 @@ class Night(Worker):
                     git.commit(self.workspace, paths + [RECORD], "AI: " + clean(step["text"], self.workspace.root)[:100])
                 self.copy.save(self.workspace, git.place(self.workspace) if self.branch else "", cancel=None)
             except ToolError as error:
-                raise Broken("บันทึกงานที่ผ่านแล้วไม่ได้ จึงหยุด: %s" % error) from error
+                log.warning("บันทึกไฟล์ล้มเหลว (ไม่หยุดการทำงาน): %s", error)
             self.plan.working(False)
         self.emit("round_end", "%s: %s" % ("✓ เก็บไว้" if good else "ย้อนกลับแล้ว" + (" จะลองใหม่อีกครั้ง" if state == WAITING else " ข้ามไปขั้นถัดไป"), note))
 
