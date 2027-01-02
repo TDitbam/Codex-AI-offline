@@ -9,8 +9,7 @@ from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 STYLE = """QMenu { background: #1B1F27; color: #F2F5F9; border: 1px solid #303744; padding: 6px; font: 13px "Segoe UI", "Leelawadee UI"; }
 QMenu::item { padding: 6px 24px 6px 10px; border-radius: 6px; } QMenu::item:selected { background: #292F3A; }
 QMenu::item:disabled { color: #6B7482; } QMenu::separator { height: 1px; background: #303744; margin: 6px 4px; }"""
-SWITCHES = {"web_toggle": ("ค้นเว็บ", "web"), "read_toggle": ("อ่านคำตอบออกเสียง", "read_aloud"),
-            "tts_toggle": ("เสียงแจ้งเตือน (System TTS)", "tts_on"), "remote_toggle": ("สั่งงานจากมือถือ", "remote_on")}
+SWITCHES = {"web_toggle": ("ค้นเว็บ", "web"), "tts_toggle": ("เสียงแจ้งเตือน (System TTS)", "tts_on")}
 
 
 class Tray(QObject):

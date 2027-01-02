@@ -29,8 +29,8 @@ AppButton {
         contentItem: ColumnLayout {
             spacing: 8
             AppSwitch { objectName: "webSwitch"; label: "ให้ AI ค้นและอ่านเว็บได้"; checked: button.s.web; enabled: !button.s.busy; onToggled: Backend.setSetting("web", checked) }
-            Note { text: "AI จะค้นเองเมื่อต้องใช้ข้อมูลใหม่ คำค้นจะออกจากเครื่องไปที่ Mwmbl, Wikipedia, Hacker News และเว็บข่าว ตอนเขียนโค้ดไปที่ Stack Overflow กับ GitHub ด้วย ไม่ต้องสมัครอะไร" }
-            Note { text: "เว็บที่ต้องล็อกอินหรือไม่ให้โปรแกรมเปิดจะอ่านไม่ได้ ข้อมูลบนเว็บอาจผิด กดลิงก์ที่มาเพื่อตรวจได้ โหมดทำเอง (loop) ไม่ใช้เว็บ" }
+            Note { text: "AI จะค้นเองเมื่อต้องใช้ข้อมูลใหม่ คำค้นจะออกจากเครื่องไปที่ Mwmbl, Wikipedia, Hacker News และเว็บข่าว ไม่ต้องสมัครอะไร" }
+            Note { text: "เว็บที่ต้องล็อกอินหรือไม่ให้โปรแกรมเปิดจะอ่านไม่ได้ ข้อมูลบนเว็บอาจผิด กดลิงก์ที่มาเพื่อตรวจได้ โหมดเขียนโค้ดไม่ใช้เว็บ" }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
             Text { color: Theme.text; font.bold: true; text: "เพิ่มตัวค้นของ Ollama (ไม่ใส่ก็ได้)" }
             Note { text: button.s.web_key ? "ใส่คีย์แล้ว คำค้นจะไปที่ ollama.com ด้วย" : "ค้นทั้งเว็บได้แม่นขึ้น ใช้บัญชี Ollama ฟรี สร้างคีย์แล้ววางที่นี่ คีย์เก็บแบบเข้ารหัสในเครื่องนี้" }

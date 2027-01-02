@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from codex_offline.core.ollama import CancelToken, Cancelled
+from codex_offline.core.project import suggest_start
 from codex_offline.core.store import Store, new_session
 from codex_offline.core.workspace import ToolError, Workspace
 
@@ -20,6 +21,14 @@ class Base(unittest.TestCase):
         self.root = self.outside / "project"
         self.root.mkdir()
         self.ws = Workspace(self.root)
+
+    def change(self, **files):
+        """As another program does it, then taken over. Keys use _ for the dot; None deletes."""
+        before = self.ws.snapshot()
+        for name, raw in files.items():
+            path = self.root / name.replace("_", ".")
+            path.unlink() if raw is None else path.write_bytes(raw)
+        return self.ws.adopt(before)
 
     def write(self, name, raw):
         path = self.root / name
@@ -36,12 +45,12 @@ class Paths(Base):
             with self.subTest(path), self.assertRaises(ToolError):
                 self.ws.load(path)
             with self.subTest(path), self.assertRaises(ToolError):
-                self.ws.prepare_write(path, "x")
+                self.ws.resolve(path, writing=True)
 
     def test_git_streams_and_odd_names_are_refused(self):
         for path in (".git/config", ".GIT/hooks/pre-commit", "sub/.git/config", ".git./config", "a.txt:hidden", ".git /x"):
             with self.subTest(path), self.assertRaises(ToolError):
-                self.ws.prepare_write(path, "x")
+                self.ws.resolve(path, writing=True)
 
     @unittest.skipUnless(os.name == "nt", "junctions are a Windows feature")
     def test_junction_cannot_lead_outside(self):
@@ -51,7 +60,7 @@ class Paths(Base):
         _winapi.CreateJunction(str(self.outside / "other"), str(self.root / "link"))
         with self.assertRaises(ToolError):
             self.ws.load("link/a.txt")
-        self.assertEqual(self.ws.search_text("needle"), "No matches.")
+        self.assertEqual(self.ws.snapshot(), {})
 
     def test_absolute_path_inside_is_fine(self):
         path = self.write("a.txt", b"hi")
@@ -59,63 +68,18 @@ class Paths(Base):
 
 
 class Looking(Base):
-    def test_read_in_parts(self):
-        self.write("long.txt", "\n".join("line %d" % i for i in range(1, 1001)).encode())
-        first = self.ws.read_file("long.txt")
-        self.assertIn("lines 1-400 of 1000 (continue with start_line=401)", first)
-        self.assertTrue(self.ws.read_file("long.txt", 999).endswith("line 999\nline 1000"))
-        with self.assertRaises(ToolError):
-            self.ws.read_file("long.txt", 2000)
-
-    def test_read_empty_and_binary(self):
-        self.write("empty.txt", b"")
+    def test_binary_and_big_folders(self):
         self.write("x.bin", b"\0\1\2")
-        self.assertIn("lines 0-0 of 0", self.ws.read_file("empty.txt"))
+        self.write("node_modules/x.js", b"x")
+        self.assertEqual(self.ws.file_names(), ["x.bin"])
         with self.assertRaises(ToolError):
-            self.ws.read_file("x.bin")
-
-    def test_list_and_search_skip_big_folders(self):
-        self.write("src/main.py", "สวัสดี = 'Needle'".encode())
-        self.write("node_modules/x.js", b"needle")
-        self.assertEqual(self.ws.list_files(), "node_modules/ (contents not listed)\nsrc/main.py")
-        self.assertEqual(self.ws.search_text("needle"), "src/main.py:1: สวัสดี = 'Needle'")
-        self.assertIn("main.py:1", self.ws.search_text("needle", "src/main.py"))
+            self.ws.load("x.bin")
 
 
 class Changing(Base):
-    def test_edit_keeps_line_ends_and_encoding(self):
-        crlf = self.write("a.py", b"\xef\xbb\xbfa = 1\r\nb = 2\r\n")
-        self.ws.apply(self.ws.prepare_edit("a.py", "a = 1\nb", "a = 3\nb"))
-        self.assertEqual(crlf.read_bytes(), b"\xef\xbb\xbfa = 3\r\nb = 2\r\n")
-        thai = self.write("old.txt", "ไทย 1".encode("cp874"))
-        self.ws.apply(self.ws.prepare_edit("old.txt", "1", "2"))
-        self.assertEqual(thai.read_bytes(), "ไทย 2".encode("cp874"))
-
-    def test_edit_needs_one_match(self):
-        self.write("a.txt", b"x\nx\n")
-        for old in ("x", "missing", ""):
-            with self.subTest(old), self.assertRaises(ToolError):
-                self.ws.prepare_edit("a.txt", old, "y")
-
-    def test_nothing_is_written_before_apply(self):
-        change = self.ws.prepare_write("new/a.txt", "hi\n")
-        self.assertFalse((self.root / "new").exists())
-        self.assertIn("+hi", change.diff)
-        self.ws.apply(change)
-        self.assertEqual((self.root / "new/a.txt").read_bytes(), b"hi\n")
-
-    def test_apply_refuses_if_file_changed_meanwhile(self):
-        path = self.write("a.txt", b"one")
-        change = self.ws.prepare_edit("a.txt", "one", "two")
-        path.write_bytes(b"mine")
-        with self.assertRaises(ToolError):
-            self.ws.apply(change)
-        self.assertEqual(path.read_bytes(), b"mine")
-
     def test_undo(self):
         path = self.write("a.txt", b"one")
-        self.ws.apply(self.ws.prepare_edit("a.txt", "one", "two"))
-        self.ws.apply(self.ws.prepare_write("b.txt", "new"))
+        self.assertEqual(self.change(a_txt=b"two", b_txt=b"new"), (["a.txt", "b.txt"], []))
         self.ws.undo()
         self.assertFalse((self.root / "b.txt").exists())
         self.ws.undo()
@@ -124,7 +88,7 @@ class Changing(Base):
 
     def test_undo_never_loses_user_edits(self):
         path = self.write("a.txt", b"one")
-        self.ws.apply(self.ws.prepare_edit("a.txt", "one", "two"))
+        self.change(a_txt=b"two")
         path.write_bytes(b"two and mine")
         with self.assertRaises(ToolError):
             self.ws.undo()
@@ -166,13 +130,13 @@ class Storing(Base):
     def test_settings_and_sessions(self):
         store = Store(self.outside / "data")
         store.set("num_ctx", 8192)
-        session = new_session("X")
+        session = new_session("X", "code")
         session.update(title="งาน", rows=[{"role": "user", "text": "a"}])
         store.save_session(session)
         again = Store(self.outside / "data")
         self.assertEqual(again.settings["num_ctx"], 8192)
-        self.assertEqual([s["title"] for s in again.list_sessions("X")], ["งาน"])
-        self.assertEqual(again.list_sessions("Y"), [])
+        self.assertEqual([s["title"] for s in again.list_sessions("X", "code")], ["งาน"])
+        self.assertEqual(again.list_sessions("Y", "code") + again.list_sessions("X", "night"), [])
         self.assertEqual(again.load_session(session["id"])["rows"], session["rows"])
         with self.assertRaises(ValueError):
             again.delete_session("../settings")
@@ -180,23 +144,22 @@ class Storing(Base):
     def test_damaged_files_are_ignored(self):
         data = self.outside / "data"
         (data / "sessions").mkdir(parents=True)
-        (data / "settings.json").write_text('{"num_ctx": "big", "think": true}')
+        (data / "settings.json").write_text('{"num_ctx": "big", "think": true, "loop_goals": {"a": "b"}}')
         (data / "sessions" / "abcdef12.json").write_text("{")
         store = Store(data)
         self.assertEqual((store.settings["num_ctx"], store.settings["think"]), (16384, True))
-        self.assertEqual(store.list_sessions("X"), [])
+        self.assertEqual(store.list_sessions("X", "chat"), [])
+        store.set("think", False)
+        self.assertIn("loop_goals", (data / "settings.json").read_text())     # of an older version: kept
 
 
-class Outline(unittest.TestCase):
-    def test_outline(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            (root / "a.py").write_text("class A(B):\n    async def go(self):\n        return 1\ndefault = 2\n")
-            (root / "b.ts").write_text("export default function main() {}\nconst add = (a, b) => a\nlet classy = 1\n")
-            (root / "c.txt").write_text("def no(): pass\n")
-            text = Workspace(root).outline()
-        self.assertEqual(text, "a.py (5 lines)\n  1: class A(B):\n  2:     async def go(self):\n"
-                               "b.ts (4 lines)\n  1: export default function main() {}\n  2: const add = (a, b) => a")
+class Project(Base):
+    def test_how_to_start_it(self):
+        for files, expected in (({}, ""), ({"a.py": "x = 1", "b.py": "y = 1"}, ""), ({"b.py": "if __name__ == '__main__': pass"}, 'python "b.py"'),
+                                ({"project.py": ""}, 'python "project.py"'), ({"main.py": ""}, 'python "main.py"'), ({"package.json": '{"scripts": {"start": "x"}}'}, "npm start")):
+            for name, text in files.items():
+                self.write(name, text.encode())
+            self.assertEqual(suggest_start(self.ws), expected)
 
 
 class Git(unittest.TestCase):

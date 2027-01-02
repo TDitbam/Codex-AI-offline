@@ -15,10 +15,8 @@ from pathlib import Path
 
 CLIPS = Path(__file__).resolve().parents[1] / "voice"
 # The key is also the first word of the system's phrases.
-SYSTEMS = {"ask": "AI ขออนุญาต", "work": "งานของ AI", "ollama": "Ollama", "app": "ตัวโปรแกรม"}
+SYSTEMS = {"work": "งานของ AI", "ollama": "Ollama", "app": "ตัวโปรแกรม"}
 PHRASES = {
-    "ask_command": "เอไอขออนุญาตรันคำสั่ง",
-    "ask_edit": "เอไอขออนุญาตแก้ไฟล์",
     "work_done": "เอไอทำงานเสร็จแล้ว",
     "work_error": "เอไอทำงานมีปัญหา",
     "ollama_ready": "โอลลามาพร้อมใช้งานแล้ว",

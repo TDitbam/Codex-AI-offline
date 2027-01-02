@@ -7,7 +7,7 @@ from codex_offline.core.voice import CLIPS, PHRASES, SPEAKERS, SYSTEMS, Voice
 
 class Speaking(unittest.TestCase):
     def setUp(self):
-        self.on, self.mic, self.played, self.now = {"ask", "work"}, set(), [], 100.0
+        self.on, self.mic, self.played, self.now = {"ollama", "work"}, set(), [], 100.0
 
     def voice(self, cable=7, error=None):
         def player(path, device, _stop):
@@ -27,20 +27,20 @@ class Speaking(unittest.TestCase):
         self.assertEqual(self.played, [("work_done", SPEAKERS)] * 2)
 
     def test_microphone(self):
-        self.mic.add("ask")
+        self.mic.add("ollama")
         voice = self.voice()
-        voice.say("ask_edit")
+        voice.say("ollama_lost")
         voice.say("work_done")
         voice.close(finish=True)
-        self.assertEqual(sorted(self.played), [("ask_edit", 7), ("ask_edit", SPEAKERS), ("work_done", SPEAKERS)])
+        self.assertEqual(sorted(self.played), [("ollama_lost", 7), ("ollama_lost", SPEAKERS), ("work_done", SPEAKERS)])
 
     def test_no_cable_and_no_speakers(self):
-        self.mic.add("ask")
+        self.mic.add("ollama")
         voice = self.voice(cable=None, error=OSError("no device"))
-        voice.say("ask_edit")
+        voice.say("ollama_lost")
         voice.say("work_done")
         voice.close(finish=True)
-        self.assertEqual(self.played, [("ask_edit", SPEAKERS), ("work_done", SPEAKERS)])
+        self.assertEqual(self.played, [("ollama_lost", SPEAKERS), ("work_done", SPEAKERS)])
 
 
 class Clips(unittest.TestCase):

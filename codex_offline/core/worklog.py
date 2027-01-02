@@ -1,21 +1,13 @@
-"""The project's work log and memory: Markdown files that people, Git and the AI can read.
-
-ai-log/2027-01-02.md   one record per task, written by the app, not by the model
-ai-log/MEMORY.md       short facts that stay true; the AI adds to it, the user edits it
+"""The project's work log: ai-log/2027-01-02.md, one record per task, written by the app and not by the model.
 
 These files are made to be published, so everything that goes in is cleaned of
 secrets and personal details first. That catches the usual forms, not every one.
 """
 import re
 from datetime import datetime
-from pathlib import Path
-
-from .workspace import ToolError
 
 FOLDER = "ai-log"
-MEMORY = FOLDER + "/MEMORY.md"
-MEMORY_HEAD = "# ความจำของโปรเจกต์\n\nAI อ่านไฟล์นี้ทุกครั้งที่เริ่มแชทใหม่ แก้หรือลบเองได้ ห้ามใส่รหัสผ่าน\n\n"
-MAX_ASKED, MAX_ANSWER, MAX_COMMANDS, MAX_NOTE = 2000, 3000, 12, 300
+MAX_ASKED, MAX_ANSWER, MAX_COMMANDS = 2000, 3000, 12
 HIDDEN = "[ปิดไว้]"
 
 _SECRETS = [(re.compile(pattern, flags), new) for pattern, flags, new in (
@@ -124,56 +116,3 @@ def _days(workspace):
 def newest(workspace):
     """The newest log file, or ""."""
     return next((FOLDER + "/" + path.name for path in _days(workspace)), "")
-
-
-def _text(workspace, path):
-    try:
-        return workspace.load(path).text
-    except (ToolError, OSError):
-        return ""
-
-
-def _size(text):
-    return len(text.encode("utf-8"))
-
-
-def recall(workspace, max_bytes):
-    """What a new chat should know: the memory, then the newest whole records that fit."""
-    memory = _text(workspace, MEMORY)
-    memory = "\n".join(line for line in memory.splitlines() if line.startswith(("-", "*", "  ")))
-    memory = memory.encode("utf-8")[-max_bytes // 2:].decode("utf-8", "ignore").strip()
-    left, records = max_bytes - _size(memory), []
-    for path in _days(workspace)[:14]:
-        parts = re.split(r"(?m)^(?=## \d\d:\d\d \| )", _text(workspace, FOLDER + "/" + path.name))[1:]
-        for part in reversed(parts):
-            part = "%s %s" % (path.stem, part[3:].strip())
-            left -= _size(part) + 2
-            if left < 0:
-                break
-            records.append(part)
-        if left < 0:
-            break
-    return {"memory": memory, "log": "\n\n".join(reversed(records))}
-
-
-def note(workspace, text, now=None):
-    """A prepared change that adds one fact to the memory."""
-    text = clean(" ".join(text.split())[:MAX_NOTE], workspace.root)
-    if not text:
-        raise ToolError("text is empty")
-    try:
-        old = workspace.load(MEMORY).text
-    except ToolError:
-        old = MEMORY_HEAD
-    if text.lower() in old.lower():
-        raise ToolError("This is already in the memory.")
-    line = "- %s: %s\n" % ((now or datetime.now()).strftime("%Y-%m-%d"), text)
-    return workspace.prepare_write(MEMORY, old.rstrip("\n") + ("\n" if old.rstrip("\n").rsplit("\n", 1)[-1].startswith("-") else "\n\n") + line)
-
-
-def create_memory(workspace):
-    full = workspace.resolve(MEMORY, writing=True)
-    if not full.exists():
-        full.parent.mkdir(parents=True, exist_ok=True)
-        full.write_text(MEMORY_HEAD, encoding="utf-8", newline="\n")
-    return MEMORY

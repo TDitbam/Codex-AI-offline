@@ -2,11 +2,11 @@
 
 ไฟล์นี้ให้ AI ตัวอื่น รวมถึง AI ในเครื่อง (เช่น Ollama) ทำงานต่อได้โดยไม่ต้องเห็นแชทเก่า อ่านไฟล์นี้ให้จบก่อนเริ่มงาน แล้วเพิ่มบันทึกในข้อ 7 ทุกครั้งที่ทำงานเสร็จ เจ้าของสั่งงานสั้นๆ ดูความหมายของคำสั่งได้ในข้อ 9
 
-อัปเดตล่าสุด: 2 มกราคม 2027, โค้ดรุ่น 0.9.1
+อัปเดตล่าสุด: 2 มกราคม 2027, branch `three-modes` (ต่อจาก 0.9.1 บน `main`)
 
 ## 1. โปรเจกต์คืออะไร
 
-โปรแกรม Windows เขียนด้วย Python และ PySide6 (Qt Quick) เป็นผู้ช่วย AI ที่ใช้โมเดลในเครื่องผ่าน Ollama: เขียนโค้ด คุยทั่วไป สร้างรูป ค้นเว็บ และทำงานเองเป็นรอบข้ามคืน ไม่ต้องมี API key
+โปรแกรม Windows เขียนด้วย Python และ PySide6 (Qt Quick) เป็นผู้ช่วย AI ที่ใช้โมเดลในเครื่องผ่าน Ollama มี 3 โหมด: แชทปกติ เขียนโค้ด และเขียนโค้ด 24 ชั่วโมง ไม่ต้องมี API key อ่าน [PLAN-3-MODES-TH.md](PLAN-3-MODES-TH.md) ก่อนแก้โครงสร้าง
 
 เป้าหมายของเจ้าของ: ผู้ช่วย AI แบบ J.A.R.V.I.S. ในเรื่อง Iron Man และเปิดคอมทิ้งข้ามคืนให้ AI ปรับปรุงโปรแกรมนี้เอง
 
@@ -47,7 +47,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File run_tests.ps1
 เทสต์ไฟล์เดียว:
 
 ```powershell
-.\TDitbam-Streamer-Suite\.venv\Scripts\python.exe -X utf8 -m unittest tests.test_loop
+.\TDitbam-Streamer-Suite\.venv\Scripts\python.exe -X utf8 -m unittest tests.test_night
 ```
 
 เปิดโปรแกรมจากซอร์ส (ปิดตัวที่ติดตั้งก่อน):
@@ -70,45 +70,36 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build_release.ps1
 
 ## 4. จะแก้เรื่องไหน เปิดอะไร
 
-เอกสารเต็มคือ `docs/LLM-DEEP-TH.md` ให้ค้นชื่อหัวข้อในคอลัมน์ที่สอง ไม่ใช้เลขบรรทัดเพราะเลื่อนทุกครั้งที่แก้ ในตารางนี้ `core/` และ `ui/` อยู่ใต้ `codex_offline/` ส่วนไฟล์ `.qml` อยู่ใน `codex_offline/ui/qml/components/`
+ตารางนี้เป็นของ branch `three-modes` ส่วน `docs/LLM-DEEP-TH.md` ยังอธิบาย 0.9.1 บน `main` `core/` และ `ui/` อยู่ใต้ `codex_offline/` ไฟล์ `.qml` อยู่ใน `codex_offline/ui/qml/components/`
 
-| เรื่อง | หัวข้อในเอกสารเต็ม | ไฟล์โค้ด | เทสต์ |
-|---|---|---|---|
-| AI คิดและใช้เครื่องมือ | 4. กลไกข้างใน | `core/agent.py`, `core/ollama.py` | `test_agent` |
-| รันคำสั่งโดยไม่ต้องถาม | 3.2.1 | `core/risk.py`, `_ask` ใน `ui/backend.py` | `test_risk`, `test_ui` |
-| อ่าน แก้ ย้อนไฟล์ และรันคำสั่ง | 4. กลไกข้างใน | `core/workspace.py`, `core/process.py` | `test_workspace`, `test_process` |
-| ตรวจโค้ดก่อนจบงาน | ภาคผนวก จ. | `core/check.py` | `test_check` |
-| คำสั่ง `/` และแนบ `@` | 3.1 | `core/commands.py`, `core/git.py` | `test_commands` |
-| บันทึกงานและความจำ | 3.3 | `core/worklog.py` | `test_worklog` |
-| ไฟล์กติกา เทสต์ hooks | 3.5 และ 3.12 | `core/project.py`, `ProjectPanel.qml` | `test_ui` |
-| มือถือ | 3.7 | `core/remote.py`, `codex_offline/web/app.js`, `RemotePanel.qml` | `test_remote` |
-| สิทธิ์ admin | 3.8 | `core/elevation.py` | `test_elevation` |
-| System TTS | 3.8 | `core/voice.py`, `tools/make_voice.py`, `SystemTts.qml` | `test_voice` |
-| สร้างรูป | 3.10 | `core/images.py`, `ImagePanel.qml`, `tools/fetch_third_party.py` | `test_images` |
-| อ่านคำตอบออกเสียง | 3.11 | `core/speech.py` | `test_images` |
-| เติมโค้ด | 3.12 | `core/complete.py`, `Editor.qml` | `test_mcp`, `test_ui` |
-| MCP | 3.12 | `core/mcp.py` | `test_mcp` |
-| ค้นโค้ดตามความหมาย | 3.12 | `core/semantic.py` | `test_ui` |
-| opencode | 3.18 | `core/opencode.py`, `snapshot` และ `adopt` ใน `core/workspace.py`, `OpencodePanel.qml` | `test_opencode`, `test_ui` |
-| คิวงาน 24/7 | 3.19 | `core/night.py`, `LoopPanel.qml` | `test_night`, `test_ui` |
-| AI สองตัวคุยกันเอง | 3.20 | `core/pair.py`, `_pair` ใน `ui/backend.py` | `test_pair`, `test_ui` |
-| ทำเอง (loop) และ AI คู่คิด | 3.13 | `core/loop.py`, `LoopPanel.qml` | `test_loop` |
-| ค้นเว็บ | 3.14 | `core/web.py`, `WebPanel.qml` | `test_web` |
-| คลังออฟไลน์ | 3.15 | `core/library.py`, `LibraryPanel.qml` | `test_library` |
-| หน้าตั้งค่าและตรวจอัปเดต | 3.16 | `core/update.py`, `core/store.py`, `SettingsPanel.qml` | `test_update` |
-| ไอคอนข้างนาฬิกา คีย์ลัด เปิดซ้ำ | 3.17 | `ui/tray.py`, `core/hotkeys.py`, `core/single.py`, `HotkeyField.qml` | `test_hotkeys` |
-| หน้าต่างหลัก | 4. กลไกข้างใน | `codex_offline/ui/qml/Main.qml`, `Sidebar.qml`, `Message.qml`, `PermissionCard.qml` | `test_ui` |
-| ตัวติดตั้ง | 6. สร้างและทดสอบ | `installer_script.iss`, `build_exe.spec`, `build_release.ps1` | ไม่มี ต้องสร้างและติดตั้งจริง |
+| เรื่อง | ไฟล์โค้ด | เทสต์ |
+|---|---|---|
+| สลับ 3 โหมด โมเดลต่อโหมด รายการแชท | `_show_mode`, `_show_model` ใน `ui/backend.py`, `Sidebar.qml` | `test_ui` |
+| แชทปกติ | `core/chat.py`, `core/ollama.py` | `test_chat` |
+| เขียนโค้ด (หนึ่งงาน) | `_job` ใน `ui/backend.py`, `core/opencode.py`, `OpencodeCard.qml` | `test_opencode`, `test_ui` |
+| เขียนโค้ด 24 ชม. | `core/night.py`, `NightPanel.qml` | `test_night`, `test_ui` |
+| สำเนาที่ดีล่าสุด | `core/copies.py` | `test_night_trouble` |
+| ไฟล์ของโปรเจกต์ ย้อนงาน รันคำสั่ง | `core/workspace.py`, `core/process.py` | `test_workspace`, `test_process` |
+| ตรวจโค้ดที่แก้ | `core/check.py` | `test_check` |
+| หาคำสั่งเทสต์และคำสั่งเปิดโปรแกรม ไฟล์กติกา | `core/project.py`, `ProjectPanel.qml` | `test_workspace`, `test_ui` |
+| Git branch ของโหมด 24 ชม. | `core/git.py` | `test_night_trouble` |
+| บันทึกงาน | `core/worklog.py` | `test_worklog` |
+| ค้นเว็บ | `core/web.py`, `WebPanel.qml` | `test_web` |
+| ดาวน์โหลด opencode | `core/download.py` | `test_download` |
+| สิทธิ์ admin | `core/elevation.py` | `test_elevation` |
+| System TTS | `core/voice.py`, `tools/make_voice.py`, `SystemTts.qml` | `test_voice` |
+| หน้าตั้งค่าและตรวจอัปเดต | `core/update.py`, `core/store.py`, `SettingsPanel.qml` | `test_update` |
+| ไอคอนข้างนาฬิกา คีย์ลัด เปิดซ้ำ | `ui/tray.py`, `core/hotkeys.py`, `core/single.py`, `HotkeyField.qml` | `test_hotkeys` |
+| หน้าต่างหลัก | `codex_offline/ui/qml/Main.qml`, `Message.qml` | `test_ui` |
+| ตัวติดตั้ง | `installer_script.iss`, `build_exe.spec`, `build_release.ps1` | ไม่มี ต้องสร้างและติดตั้งจริง |
 
 สีและขนาดของทุกหน้าอยู่ที่ `Theme.qml` ปุ่มอยู่ที่ `AppButton.qml` ไฟล์ QML ใหม่ต้องเพิ่มใน `qmldir`
 
 | อยากรู้ | เปิด |
 |---|---|
-| ผู้ใช้แจ้งว่าใช้ไม่ได้ | เอกสารเต็ม หัวข้อ 5. ไล่ปัญหา |
-| ค่าตั้งและค่าเริ่มต้น | เอกสารเต็ม ภาคผนวก ค. |
-| ไฟล์ไหนทำอะไร | เอกสารเต็ม ภาคผนวก จ. |
+| ค่าตั้งและค่าเริ่มต้น | `DEFAULTS` ใน `core/store.py` |
 | ค่ายอื่นมีอะไรที่เราไม่มี | `docs/FEATURES-TH.md` หัวข้อ "ยังไม่มี" |
-| ข้อมูลของผู้ใช้ | `%APPDATA%\Codex-AI-offline` (`settings.json`, `sessions`, `images`, `app.log`) |
+| ข้อมูลของผู้ใช้ | `%APPDATA%\Codex-AI-offline` (`settings.json`, `sessions`, `plans`, `copies`, `images`, `app.log`) |
 
 ## 5. กับดักที่เคยเจอ
 
@@ -122,6 +113,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build_release.ps1
 **โค้ด**
 
 - ห้ามแตะหน้าจอจากเธรดทำงาน ให้ส่งเหตุการณ์ผ่าน `Backend._post`
+- `Backend.state` แจ้งเปลี่ยนทั้งก้อน ห้ามผูก `text:` ของช่องพิมพ์กับ `s.xxx` ตรงๆ ข้อความที่พิมพ์ค้างจะหาย ดูวิธีใน `NightPanel.qml`
 - QML นับตัวอักษรแบบ UTF-16 แต่ Python นับเป็นตัวอักษร ตำแหน่งเคอร์เซอร์ต้องแปลงก่อน
 - `installer_script.iss` มีภาษาไทย ต้องเก็บเป็น UTF-8 แบบมี BOM
 - AppUserModelID ใน `installer_script.iss` ต้องตรงกับ `APP_ID` ใน `codex_offline/ui/app.py`
@@ -144,6 +136,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build_release.ps1
 
 | เรื่อง | สถานะ (2 มกราคม 2027) |
 |---|---|
+| branch `three-modes` | รื้อเหลือ 3 โหมด อยู่ในเครื่องนี้เท่านั้น ยังไม่ push ไม่ได้สร้างตัวติดตั้ง และยังใช้เลขรุ่น 0.9.1 |
+| README, FEATURES, ร่าง Release, LLM-DEEP | ยังเป็นของ 0.9.1 แก้เมื่อเจ้าของลองแล้วและสั่งปล่อยรุ่น |
 | โค้ด 0.9.1 | อยู่บน `main` ที่ GitHub (f687040) เทสต์ผ่าน 234 ข้อ |
 | ตัวติดตั้ง 0.9.1 | สร้างแล้วใน `installer\` ไม่มี VB-CABLE เพราะลิขสิทธิ์ไม่ให้รวมในตัวติดตั้งอื่น |
 | เครื่องของเจ้าของ | ติดตั้ง 0.9.1 |
@@ -157,7 +151,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build_release.ps1
 - ค้นเว็บด้วยคีย์ Ollama จริง, MCP กับเซิร์ฟเวอร์จริง, ค้นโค้ดตามความหมายกับโมเดล embedding จริง
 - อ่านภาษาไทยออกเสียง เพราะเครื่องนี้ไม่มีเสียงไทย
 - เครื่องอื่น, การ์ดจออื่น
-- มือถือจริงกับรุ่นหลัง 0.4.0
 
 **รู้แล้วแต่ยังไม่แก้**
 
@@ -169,7 +162,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build_release.ps1
 
 **เจ้าของพูดไว้ รอทำหรือรอตัดสินใจ**
 
-- **แผนหลักตอนนี้: เปลี่ยนโครงสร้างให้ opencode ทำงานทั้งหมด และโปรแกรมนี้เป็นตัวกลางคุมให้เดิน 24/7** ทำขั้นที่ 1 ถึง 3 แล้ว เหลือหน้าจอ มือถือ และลองข้ามคืนจริง อ่าน [PLAN-OPENCODE-TH.md](PLAN-OPENCODE-TH.md) ก่อนแก้ตัวเขียนโค้ดหรือลูป
+- **แผนหลักตอนนี้: 3 โหมด** opencode เขียนโค้ดทั้งหมด โปรแกรมนี้เป็นตัวกลาง อ่าน [PLAN-3-MODES-TH.md](PLAN-3-MODES-TH.md) เหลือให้เจ้าของลอง แล้วค่อยปล่อยรุ่น
 - ให้ตัวติดตั้งลง Ollama ได้ เฉพาะเครื่องที่ยังไม่มี (เจ้าของถามว่าขาดไหม ยังไม่ได้สั่งให้ทำ)
 - พูดสั่งงานด้วยเสียง เป็นข้อเสนอของ AI เพื่อไปสู่เป้าหมาย J.A.R.V.I.S. ต้องขอดาวน์โหลดโมเดลเสียงก่อน
 
@@ -190,6 +183,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build_release.ps1
 - ผล: คำสั่งที่รันและผลจริง
 - ค้าง: อะไรยังไม่เสร็จหรือยังไม่ได้ทดสอบ (ไม่มีให้เขียนว่า ไม่มี)
 ```
+
+### 2027-01-02 | branch three-modes | รื้อเหลือ 3 โหมด
+- ขอ: "ลบทุกระบบ ทิ้งไปก่อน" ให้เหลือแชทปกติ เขียนโค้ด และเขียนโค้ด 24 ชั่วโมง ใน branch แยก ยังไม่ push
+- ทำ: ลบระบบตาม [PLAN-3-MODES-TH.md](PLAN-3-MODES-TH.md) ข้อ 4, ใหม่: `core/chat.py`, `core/night.py` (เขียนใหม่), `core/copies.py`, `core/download.py`, `NightPanel.qml`, `OpencodeCard.qml`, เขียน `ui/backend.py` ใหม่
+- เหตุผล: ในเครื่องคิดเลขของเจ้าของ AI ไม่รู้เป้าหมาย งานค้างไม่ถูกย้อน และไม่มีใครลองเปิดโปรแกรมจริง
+- ผล: `run_tests.ps1` ผ่าน 121 ข้อ, `main.py --self-test` ผ่าน, โหมด 24 ชม. กับ `gemma4:12b` จริงในเครื่องคิดเลขเล็ก (ไม่มี Git) ทำครบ 5 จาก 5 ขั้นใน 414 วินาที ลองใช้โปรแกรมที่ได้แล้วถูก: คูณ หาร หารด้วยศูนย์ และพิมพ์ผิด ตัวตรวจทานส่งกลับไปแก้ 2 ครั้ง (เทสต์เดิมหาย, ไม่มีคำเตือน) ไม่มีไฟล์ขยะ
+- ค้าง: เจ้าของยังไม่ได้ลอง, ยังไม่ได้สร้าง EXE หรือตัวติดตั้งจาก branch นี้, ไฟดับกลางงานลองเฉพาะในเทสต์, ยังไม่ได้ลองทั้งคืน, โปรแกรมมีหน้าต่าง หรือโปรเจกต์ใหญ่, แชทและเขียนโค้ดหนึ่งงานผ่านหน้าจอใหม่ยังลองแค่กับ AI ปลอม
 
 ### 2027-01-02 | 0.9.1 | AI สองตัวคุยกันเอง
 - ขอ: "ให้ ai ทั้งคู่คุยกันเอง 100%" ลูปแบบมีขั้นตอนตายตัวไม่ใช่สิ่งที่เจ้าของต้องการ
@@ -337,6 +337,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build_release.ps1
 
 | เจ้าของสั่ง | AI ตีความ | ทำอะไร |
 |---|---|---|
-| "เรื่อง เสร็จ ไม่มีอยู่จริง" | ลูปต้องวนไม่มีจบ ไม่ใช่หยุดเมื่อคิดว่าเสร็จ | ตัดจำนวนรอบสูงสุดออก หยุดเมื่อเจ้าของปิดเท่านั้น |
+| "เรื่อง เสร็จ ไม่มีอยู่จริง" | ลูปต้องวนไม่มีจบ ไม่ใช่หยุดเมื่อคิดว่าเสร็จ | ตัดจำนวนรอบสูงสุดออก หยุดเมื่อเจ้าของปิดเท่านั้น (เปลี่ยนแล้วใน 3 โหมด: ครบรายการแล้วหยุด) |
 | "inno setup ใช้ข้อมูลจากโปรแกรมฐานน่ะครับ" | ชื่อผู้เผยแพร่ ลิงก์ และวิธีปิดโปรแกรมต้องเหมือนโปรแกรมฐาน | ยกแบบมาใส่ใน `installer_script.iss` |
 | "ทำ web search ของตัวเองได้ไมล่ะ" | ไม่อยากสมัครบริการหรือใส่คีย์ | ทำตัวค้นที่ถามแหล่งเปิดหลายแห่งแล้วจัดอันดับเอง |

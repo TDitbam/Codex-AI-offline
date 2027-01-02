@@ -51,7 +51,7 @@ def keep(entry):
 
 a = Analysis(
     ['main.py'],
-    datas=[('codex_offline/web', 'codex_offline/web'), ('codex_offline/voice', 'codex_offline/voice'), ('codex_offline/ui/qml', 'codex_offline/ui/qml'), ('codex_offline/ui/icon.ico', 'codex_offline/ui'),
+    datas=[('codex_offline/voice', 'codex_offline/voice'), ('codex_offline/ui/qml', 'codex_offline/ui/qml'), ('codex_offline/ui/icon.ico', 'codex_offline/ui'),
            ('licenses', 'licenses')],
     hiddenimports=['PySide6.QtQuick', 'PySide6.QtQuickControls2', 'PySide6.QtNetwork'],
     excludes=excludes,

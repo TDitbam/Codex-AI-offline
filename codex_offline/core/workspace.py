@@ -1,11 +1,10 @@
-"""The project folder the AI works in: reading, searching, changing files, running commands.
+"""The project folder: its files, what the AI changed in them, and running commands there.
 
-Every path is checked to be inside the folder. Changes are prepared first
-(``Change``) and written only by ``apply``, after the user allowed them.
+Every path is checked to be inside the folder. opencode changes the files by itself; ``snapshot``
+and ``adopt`` look before and after, so that everything can be taken back.
 """
 import difflib
 import os
-import re
 import subprocess
 import tempfile
 import time
@@ -18,23 +17,12 @@ SKIP_DIRS = {".git", ".hg", ".svn", ".venv", "venv", "node_modules", "__pycache_
              ".pytest_cache", ".ruff_cache", ".idea", ".vs", ".gradle", ".tools", "dist", "build", "target", "ai-log"}
 MAX_FILE_BYTES = 2_000_000
 MAX_SEARCH_BYTES = 1_000_000
-MAX_LIST = 300
-MAX_MATCHES = 80
-MAX_READ_LINES = 400
-MAX_READ_CHARS = 16_000
 MAX_OUTPUT_CHARS = 8_000
 COMMAND_TIMEOUT = 180
-# Lines that name something, in the usual languages. Rough on purpose: a map, not a parser.
-SYMBOL = re.compile(
-    r"^\s*(?:(?:export|default|public|private|protected|internal|static|abstract|final|async|pub(?:\([^)]*\))?|override|sealed|partial|data|open)\s+)*"
-    r"(?:(?:class|interface|struct|enum|trait|impl|def|function\*?|func|fn|fun|namespace|module|object|record|component)\s+[\w$.<>()* ]*\w"
-    r"|(?:const|let|var)\s+[\w$]+\s*=\s*(?:async\s*)?(?:\([^)]*\)|[\w$]+)\s*=>)")
-CODE = {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".vue", ".java", ".kt", ".cs", ".go", ".rs", ".rb", ".php", ".swift", ".c", ".h",
-        ".cpp", ".hpp", ".cc", ".dart", ".lua", ".ps1", ".psm1", ".qml", ".scala"}
 
 
 class ToolError(ValueError):
-    """Something the model (or the user) asked for cannot be done; the text says why."""
+    """Something that was asked for cannot be done; the text says why."""
 
 
 @dataclass
@@ -53,7 +41,6 @@ class Change:
     path: str               # relative, with /
     before: object          # bytes, or None when the file is new
     after: bytes
-    diff: list              # unified diff lines
     task: int = 0           # changes of one question are taken back together
 
 
@@ -78,7 +65,6 @@ class Workspace:
         if not self.root.is_dir():
             raise ToolError("ไม่พบโฟลเดอร์: %s" % root)
         self._undo, self._task = [], 0
-        self.guard = None       # guard(change) raises ToolError for changes that are not allowed now
 
     # ----- paths -----
 
@@ -126,18 +112,6 @@ class Workspace:
             dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
             yield Path(folder), skipped, sorted(files)
 
-    def list_files(self, path="."):
-        start = self.resolve(path)
-        if not start.is_dir():
-            raise ToolError("Folder not found: %s" % path)
-        lines = []
-        for folder, skipped, files in self._walk(start):
-            lines += ["%s/ (contents not listed)" % self.relative(folder / name) for name in skipped]
-            lines += [self.relative(folder / name) for name in files]
-            if len(lines) > MAX_LIST:
-                return "\n".join(lines[:MAX_LIST]) + "\n... more files; list a subfolder to see them"
-        return "\n".join(lines) or "(empty folder)"
-
     def file_names(self, limit=5000):
         names = []
         for folder, _skipped, files in self._walk(self.root):
@@ -146,124 +120,7 @@ class Workspace:
                 break
         return names[:limit]
 
-    def outline(self, path=".", cancel=None):
-        """Classes and functions with their line numbers, file by file."""
-        start = self.resolve(path)
-        if not start.exists():
-            raise ToolError("Not found: %s" % path)
-        lines = []
-        groups = self._walk(start) if start.is_dir() else [(start.parent, [], [start.name])]
-        for folder, _skipped, files in groups:
-            for name in files:
-                if cancel is not None:
-                    cancel.check()
-                full = folder / name
-                if full.suffix.lower() not in CODE:
-                    continue
-                try:
-                    if full.stat().st_size > MAX_SEARCH_BYTES:
-                        continue
-                    text = decode(self.resolve(full).read_bytes()).text
-                except (OSError, ToolError):
-                    continue
-                found = ["  %d: %s" % (number, line.rstrip()[:120]) for number, line in enumerate(text.split("\n"), 1)
-                         if SYMBOL.match(line[:300])]
-                lines += ["%s (%d lines)" % (self.relative(full), text.count("\n") + 1)] + found
-                if len(lines) > MAX_LIST:
-                    return "\n".join(lines[:MAX_LIST]) + "\n... more; give a subfolder or a file"
-        return "\n".join(lines) or "No code files."
-
-    def read_file(self, path, start_line=1, end_line=None):
-        lines = self.load(path).text.split("\n")
-        if lines and lines[-1] == "":
-            lines.pop()
-        total = len(lines)
-        start = max(1, start_line)
-        end = min(total, end_line or total, start + MAX_READ_LINES - 1)
-        if total and start > total:
-            raise ToolError("The file has only %d lines." % total)
-        shown, size = [], 0
-        for line in lines[start - 1:end]:
-            size += len(line) + 1
-            if shown and size > MAX_READ_CHARS:
-                break
-            shown.append(line[:MAX_READ_CHARS])
-        end = start + len(shown) - 1
-        head = "%s, lines %d-%d of %d" % (path, start if total else 0, end, total)
-        if end < total:
-            head += " (continue with start_line=%d)" % (end + 1)
-        return head + "\n" + "\n".join(shown)
-
-    def search_text(self, query, path=".", cancel=None):
-        if not query:
-            raise ToolError("query is empty")
-        start = self.resolve(path)
-        needle, found = query.lower(), []
-        groups = self._walk(start) if start.is_dir() else [(start.parent, [], [start.name])]
-        for folder, _skipped, files in groups:
-            for name in files:
-                if cancel is not None:
-                    cancel.check()
-                full = folder / name
-                try:
-                    if full.stat().st_size > MAX_SEARCH_BYTES:
-                        continue
-                    text = decode(self.resolve(full).read_bytes()).text
-                except (OSError, ToolError):
-                    continue
-                if needle not in text.lower():
-                    continue
-                for number, line in enumerate(text.split("\n"), 1):
-                    if needle in line.lower():
-                        found.append("%s:%d: %s" % (self.relative(full), number, line.strip()[:200]))
-                        if len(found) >= MAX_MATCHES:
-                            return "\n".join(found) + "\n... more matches; use a longer query"
-        return "\n".join(found) or "No matches."
-
     # ----- changing -----
-
-    def _change(self, full, before, old_text, after, new_text):
-        path = self.relative(full)
-        if before == after:
-            raise ToolError("Nothing to change: the file already has this content.")
-        diff = list(difflib.unified_diff(old_text.split("\n"), new_text.split("\n"),
-                                         "a/" + path if before is not None else "(new file)", "b/" + path, lineterm=""))
-        change = Change(path, before, after, diff)
-        if self.guard is not None:
-            self.guard(change)
-        return change
-
-    def prepare_write(self, path, content):
-        full = self.resolve(path, writing=True)
-        content = content.replace("\r\n", "\n")
-        if full.is_dir():
-            raise ToolError("This is a folder: %s" % path)
-        if full.exists():
-            old = self.load(path)
-            try:
-                after = old.encode(content)
-            except UnicodeEncodeError:
-                after = content.encode("utf-8")
-            return self._change(full, old.raw, old.text, after, content)
-        return self._change(full, None, "", content.encode("utf-8"), content)
-
-    def prepare_edit(self, path, old_text, new_text):
-        full = self.resolve(path, writing=True)
-        old = self.load(path)
-        old_text, new_text = old_text.replace("\r\n", "\n"), new_text.replace("\r\n", "\n")
-        if not old_text:
-            raise ToolError("old_text is empty. Use write_file to create a file.")
-        count = old.text.count(old_text)
-        if count != 1:
-            raise ToolError("old_text was not found. Read the file again and copy the text exactly, with its indentation."
-                            if not count else
-                            "old_text appears %d times. Include more surrounding lines so it is unique." % count)
-        text = old.text.replace(old_text, new_text)
-        try:
-            after = old.encode(text)
-        except UnicodeEncodeError:
-            after = text.encode("utf-8")
-        return self._change(full, old.raw, old.text, after, text)
 
     # Another program works in the folder by itself: look before and after, so that it can be taken back.
 
@@ -296,38 +153,12 @@ class Workspace:
             if isinstance(old, tuple) or isinstance(new, tuple):
                 lost.append(path)
                 continue
-            texts = []
-            for raw in (old, new):
-                try:
-                    texts.append(decode(raw).text if raw is not None else "")
-                except ToolError:
-                    texts.append(None)
-            diff = [] if None in texts else list(difflib.unified_diff(texts[0].split("\n"), texts[1].split("\n"), "a/" + path if old is not None else "(new file)",
-                                                                      "b/" + path if new is not None else "(deleted)", lineterm=""))
-            self._undo.append(Change(path, old, new, diff, self._task))
+            self._undo.append(Change(path, old, new, self._task))
             paths.append(path)
         return paths, lost
 
     def _current(self, full):
         return full.read_bytes() if full.exists() else None
-
-    def apply(self, change):
-        full = self.resolve(change.path, writing=True)
-        if self._current(full) != change.before:
-            raise ToolError("The file changed in the meantime. Read it again first.")
-        full.parent.mkdir(parents=True, exist_ok=True)
-        full.write_bytes(change.after)
-        change.task = self._task
-        self._undo.append(change)
-
-    def changed_after(self, change):
-        """Did a command change the file just saved? Then undo must know the new content."""
-        try:
-            now = self.resolve(change.path).read_bytes()
-        except (ToolError, OSError):
-            return False
-        before, change.after = change.after, now
-        return now != before
 
     def begin_task(self):
         self._task += 1
@@ -371,6 +202,10 @@ class Workspace:
     def task_changes(self):
         """How many changes the newest task with changes made."""
         return sum(change.task == self._undo[-1].task for change in self._undo) if self._undo else 0
+
+    @property
+    def task_paths(self):
+        return {change.path for change in self._undo if change.task == self._undo[-1].task}
 
     @property
     def can_undo(self):

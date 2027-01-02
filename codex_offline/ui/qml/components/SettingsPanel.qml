@@ -117,14 +117,15 @@ Popup {
                         onPicked: function(key) { Backend.setSetting("num_ctx", key) }
                     }
                 }
-                Note { text: "ยิ่งมาก AI ยิ่งจำได้ยาว แต่ใช้แรมการ์ดจอมากขึ้นและช้าลง" }
+                Note { text: "ยิ่งมาก AI ยิ่งจำได้ยาว แต่ใช้แรมการ์ดจอมากขึ้นและช้าลง โหมดเขียนโค้ดใช้ 16K ถึง 32K เสมอ" }
                 Line {}
 
                 // ----- beside the clock -----
                 Title { text: "ไอคอนข้างนาฬิกา" }
                 AppSwitch { objectName: "traySwitch"; label: "ปิดหน้าต่างแล้วให้ทำงานต่อข้างนาฬิกา"; checked: panel.s.to_tray; onToggled: Backend.setSetting("to_tray", checked) }
-                AppSwitch { objectName: "notifySwitch"; label: "แจ้งเตือนเมื่อ AI ขออนุญาตหรือทำงานเสร็จ"; checked: panel.s.notify; onToggled: Backend.setSetting("notify", checked) }
+                AppSwitch { objectName: "notifySwitch"; label: "แจ้งเตือนเมื่อ AI ทำงานเสร็จหรือมีปัญหา"; checked: panel.s.notify; onToggled: Backend.setSetting("notify", checked) }
                 Note { text: "ออกจากโปรแกรมจริงได้โดยคลิกขวาที่ไอคอนข้างนาฬิกา แล้วเลือก \"ออกจากโปรแกรม\"" }
+                SystemTts {}
                 Line {}
 
                 // ----- keys -----
@@ -168,7 +169,7 @@ Popup {
                         checked = Qt.binding(function() { return panel.s.run_as_admin })  // refused: back to off
                     }
                 }
-                Note { text: "เปิดโปรแกรมใหม่ทันที และขอสิทธิ์ทุกครั้งที่เปิด คำสั่งที่คุณอนุญาตให้ AI รันจะได้สิทธิ์ admin ด้วย" }
+                Note { text: "เปิดโปรแกรมใหม่ทันที และขอสิทธิ์ทุกครั้งที่เปิด คำสั่งที่ AI รันและโค้ดที่ AI เขียนจะได้สิทธิ์ admin ด้วย" }
                 Line {}
 
                 // ----- data -----

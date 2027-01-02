@@ -2,12 +2,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from codex_offline.core import agent as agent_module
 from codex_offline.core.check import Module, new_problems
 from codex_offline.core.workspace import Workspace
-
-from .fake_ollama import call
-from .test_agent import Base
 
 
 class Checking(unittest.TestCase):
@@ -23,9 +19,11 @@ class Checking(unittest.TestCase):
             (self.root / name).write_text(text, encoding="utf-8")
         workspace = Workspace(self.root)
         workspace.begin_task()
+        before = workspace.snapshot()
         for name, text in changes.items():
             path = name.replace("__", "/").replace("_py", ".py").replace("_json", ".json")
-            workspace.apply(workspace.prepare_write(path, text))
+            (self.root / path).write_text(text, encoding="utf-8")
+        workspace.adopt(before)
         return new_problems(workspace)
 
     def test_half_a_rename(self):
@@ -69,21 +67,6 @@ class Checking(unittest.TestCase):
             with self.subTest(path.name):
                 module = Module(path.read_text(encoding="utf-8"))
                 self.assertEqual((module.error, module.unknown), ("", set()))
-
-
-class InTheAgent(Base):
-    def test_sent_back_until_it_is_repaired(self):
-        status = self.run_agent({"calls": [call("write_file", path="a.py", content="print(y)\n")]}, {"text": "done"},
-                                {"calls": [call("write_file", path="a.py", content="y = 1\nprint(y)\n")]}, {"text": "now it is"}, auto_edit=True)
-        self.assertEqual(status, "")
-        self.assertTrue(any(m.get("auto") and "'y' is not defined" in m["content"] for m in self.history))
-        self.assertEqual(self.fake.replies, [])
-
-    def test_gives_up_and_tells_the_user(self):
-        broken = [reply for n in range(agent_module.MAX_CHECKS + 1)
-                  for reply in ({"calls": [call("write_file", path="a.py", content="print(y%d)\n" % n)]}, {"text": "done"})]
-        self.assertIn("พัง", self.run_agent(*broken, auto_edit=True))
-        self.assertEqual(self.fake.replies, [])
 
 
 if __name__ == "__main__":

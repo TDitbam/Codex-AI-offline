@@ -6,10 +6,9 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-DEFAULTS = {"url": "http://127.0.0.1:11434", "model": "", "num_ctx": 16384, "think": False,
-            "auto_edit": False, "auto_run": False, "opencode": False, "plan_only": False, "run_as_admin": False, "tts_off": [], "tts_mic": [], "tests": {}, "remote": False, "remote_phones": [], "log_off": [],
-            "workspace": "", "talk": False, "read_aloud": False,
-            "autocomplete": False, "hooks": {}, "mcp": False, "loop_goals": {}, "loop_partner": "", "web": False, "web_key": "", "library": True,
+# "model" is for the chat; "model_code" and "model_night" are "" until the user picks one.
+DEFAULTS = {"url": "http://127.0.0.1:11434", "mode": "chat", "model": "", "model_code": "", "model_night": "", "num_ctx": 16384, "think": False,
+            "run_as_admin": False, "tts_off": [], "tts_mic": [], "tests": {}, "starts": {}, "log_off": [], "workspace": "", "web": False, "web_key": "",
             "update_auto": False, "update_last": "", "to_tray": True, "notify": True, "keys": {}}
 
 
@@ -44,8 +43,8 @@ class Store:
         self.sessions = self.folder / "sessions"
         saved = _read(self.folder / "settings.json") or {}
         # A value of the wrong type (edited by hand) falls back to the default.
-        self.settings = {key: saved[key] if type(saved.get(key)) is type(value) else value
-                         for key, value in DEFAULTS.items()}
+        # Settings of other versions stay in the file, so going back to one loses nothing.
+        self.settings = {**saved, **{key: saved[key] if type(saved.get(key)) is type(value) else value for key, value in DEFAULTS.items()}}
 
     def set(self, key, value):
         self.settings[key] = value
@@ -69,16 +68,16 @@ class Store:
     def delete_session(self, session_id):
         self._path(session_id).unlink(missing_ok=True)
 
-    def list_sessions(self, workspace):
-        """Chats of one project folder, newest first."""
+    def list_sessions(self, workspace, mode):
+        """Chats of one folder and mode, newest first. Chats of older versions have no mode."""
         found = []
         for path in self.sessions.glob("*.json"):
             session = _read(path)
-            if session and session.get("workspace") == workspace and session.get("id") == path.stem:
+            if session and session.get("workspace") == workspace and session.get("id") == path.stem and (session.get("mode") or mode) == mode:
                 found.append({"id": path.stem, "title": str(session.get("title") or "แชท"),
                               "updated": str(session.get("updated") or "")})
         return sorted(found, key=lambda s: s["updated"], reverse=True)
 
 
-def new_session(workspace):
-    return {"id": uuid.uuid4().hex, "title": "", "workspace": workspace, "rows": [], "history": [], "plan": None, "recall": None, "summary": ""}
+def new_session(workspace, mode):
+    return {"id": uuid.uuid4().hex, "title": "", "workspace": workspace, "mode": mode, "rows": [], "history": [], "summary": ""}

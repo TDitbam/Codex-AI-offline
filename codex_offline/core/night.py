@@ -1,167 +1,318 @@
-"""opencode works day and night: first the jobs of the owner, then improvements it finds itself.
+"""The mode for 24 hours: the owner says what they want, agrees to a list of steps, and opencode does one after the other.
 
-This is the loop of loop.py with opencode as the worker, and the things that make it go on alone:
-the jobs are on disk, missing or red tests are its first job and never a reason to stop, a crashed
-or hanging opencode is started again, and without Ollama it waits. Each job stays completely or is
-taken back completely.
+Nothing runs without a goal and a list the owner agreed to. Every step is judged by facts first: the app
+starts the program and runs the tests. What is not good enough is taken back completely, also after a
+power cut and without Git, see copies.py. When the list is done it stops; it never makes up more work.
 """
 import hashlib
-import json
 import logging
 import re
 import threading
 import uuid
+from datetime import datetime
 
 from . import git, opencode
-from .agent import TEST_TIMEOUT
 from .check import new_problems
-from .loop import _RULES, _SKIP, _TEST_FILE, GOAL, KEPT, LONGEST_WAIT, NOTHING, RECORD, TITLE, UNDONE, Broken, Loop
 from .ollama import Cancelled, OllamaClient, OllamaError
-from .project import suggest_test
+from .project import rules_file, suggest_start, suggest_test
 from .store import _read, _write
 from .workspace import ToolError, decode
-from .worklog import FOLDER
+from .worklog import FOLDER, clean
 
 log = logging.getLogger("codex")
 WAITING, DOING, DONE, FAILED = "waiting", "doing", "done", "failed"
-MAX_TRIES = 3           # of one job, then the next one gets its turn
-MAX_REPAIRS = 2         # times a job is sent back because something is broken
-MAX_JOBS, MAX_TEXT, MAX_LINES = 200, 4000, 30
-LONGEST_JOB = 1800      # seconds for one go of opencode
+RECORD = FOLDER + "/LOOP.md"
+HEAD = "# งานที่ AI ทำเองข้ามคืน\n\nโปรแกรมเขียนไฟล์นี้ ไม่ใช่ AI\n\n"
+MAX_TRIES = 2           # of one step, then the next one gets its turn
+MAX_REPAIRS = 3         # times a step is sent back because something is broken
+MAX_STEPS, MAX_TEXT, MAX_DIFF = 40, 4000, 14000
+LONGEST_GO = 1800       # seconds for one go of opencode
+TEST_TIMEOUT = 600
+START_SECONDS = 8       # a program that still runs then has started well
+LONGEST_WAIT = 300      # seconds between attempts when Ollama does not answer
+CRASH, SILENT, RUNS = 0, 1, 2
+_STATES = {CRASH: "it CRASHES when it is started", SILENT: "it ends at once and shows nothing", RUNS: "it starts and runs"}
+_TEST_FILE = re.compile(r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*$|[._-](test|spec)\.[^/]+$|(^|/)conftest\.py$", re.I)
 _ONE_TEST = re.compile(r"^\s*(?:async\s+)?(?:def\s+test|func\s+Test|(?:it|test)\s*[(.]|#\[test\]|@Test\b|\[(?:Fact|Test|TestMethod|Theory)\b)", re.M)
-DO = """You work on this project alone while the owner is away. Nobody can answer questions, so decide yourself. Do this job completely:
-{task}
+_SKIP = re.compile(r"\bskip|xfail|\b(?:it|test|describe)\.only\b|\bxit\(|#\[ignore", re.I)
+_RULES = {"codex.md", "agents.md", "claude.md"}
+# Files small models leave behind when they try something.
+_SCRATCH = re.compile(r"^(?:tmp|temp|debug|fix|check|find|try|scratch|summary|output|test_(?:output|results?))(?:[_\d-][^.]*)?\.(?:py|js|ts|txt|md|log|ps1|bat)$|\.(?:bak|orig|old|new|tmp)$", re.I)
 
-{goal}- Read the code it is about first. Then change the files; do not only describe the change.
-- Add tests for it and run them. Never delete, skip or weaken existing tests to make them pass.
-- Never start something that waits for input or runs forever. To test such code, replace input so that it ends with an exception such as EOFError, or move the logic into a function.
+REPAIR_FIRST = "ซ่อมของเดิมให้เปิดได้และเทสต์ผ่านก่อน"
+TESTS_FIRST = "เขียนเทสต์ให้ความสามารถที่มีอยู่แล้ว เพื่อให้รู้ทันทีถ้างานต่อไปทำของเดิมพัง"
+PLAN = """You plan the work on this project. Another AI does your steps one after the other tonight, alone, while the owner is away. This is what the owner wants:
+<goal>
+{goal}
+</goal>
+
+What the app knows about the project:
+{facts}
+
+Read the code with your tools first, if there is any. Do not change any file now. Then write the list of steps, 1 to 8 lines in exactly this form, in Thai language (ภาษาไทย):
+STEP: what the program can do afterwards, and in which file | CHECK: what to do and what must come out, with a real example
+
+- Only steps that the owner's wish needs. Nothing extra, nothing about style, comments, documents or better error messages unless the owner asked for it.
+- The most important thing first. After every step the program must start and be useful.
+- One step is small enough for one go: one feature, not a whole program with everything in it.
+- Use only what is installed: there is no internet."""
+LIST_NOW = "Write the final list now: only lines of the form STEP: ... | CHECK: ..."
+DO = """You work on this project alone while the owner is away. Nobody can answer questions, so decide yourself.
+The owner wants in the end:
+<goal>
+{goal}
+</goal>
+All steps:
+{steps}
+
+Do ONLY this step now, completely:
+<step>
+{step}
+</step>
+It is good when: {check}
+
+{facts}
+- Read the code it is about first. Then change the files; do not only describe the change. Keep everything that works already.
+- Add tests for this step to the test files and run them. Never delete, skip or weaken existing tests to make them pass.
+- Never start something that waits for input or runs forever. To test such code, move the logic into a function.
 - There is no internet: use only what is installed. Do not use Git.
-- Try things with a short command, not with extra files. You cannot delete files: write empty content into a file you made by mistake, then it is removed for you.
+- Do not make extra files to try something, and no summaries: use a short command instead.{rules}
 - At the end answer in Thai language (ภาษาไทย) with one to three short sentences: what works now. Say honestly what does not."""
-TESTS = "โปรเจกต์นี้ยังไม่มีเทสต์ เขียนเทสต์ให้พฤติกรรมสำคัญของโค้ดที่มีอยู่จริง รันให้ผ่าน และแก้บั๊กที่เจอในโค้ด ถ้าเป็น Python ใช้ unittest ในไฟล์ test_*.py ที่โฟลเดอร์หลัก"
-RED = "เทสต์ของโปรเจกต์ไม่ผ่าน หาสาเหตุแล้วแก้โค้ดให้ผ่าน ห้ามลบหรือข้ามเทสต์ คำสั่งเทสต์คือ %s"
-REPAIR = """The job is not finished. This is wrong now:
+IDLE = """You have not changed any file. Is this step already completely in the code? Then answer only: ALREADY: and where it is.
+Otherwise do it now in the files."""
+REPAIR = """The step is not finished. This is wrong now, the app checked it itself:
 {problems}
 
-Repair it in the files now. Never delete, skip or weaken tests. Then answer in Thai with one or two short sentences."""
-IDLE = "You have not changed any file. If the job really needs no change, explain why in one Thai sentence. Otherwise do it now in the files."
-REVIEW = """Check your own work before the owner sees it. The job was:
-{task}
+Find the cause and repair it in the files now. Never delete, skip or weaken tests. Then answer in Thai with one or two short sentences."""
+CORRECT = """A reviewer compared your work with the step and says:
+<review>
+{reason}
+</review>
 
-Go through every single requirement of the job. Look at the code as it is now and try it with small examples, also unusual ones: empty, zero, negative, several in a row. Correct everything that is missing or wrong. Write empty content into files you only made to try something; they are removed for you. Then answer in Thai language (ภาษาไทย) with one to three short sentences: what works now."""
+Correct it in the files now. Then answer in Thai with one or two short sentences."""
+JUDGE = """You check the work of another AI. This was the step:
+<step>
+{step}
+</step>
+It is good when: {check}
+
+What the app knows for certain:
+{facts}
+
+<change>
+{diff}
+</change>
+
+Compare the change with the step, requirement by requirement: is each one really in the code, and would the example of the check come out right? Did something that worked before disappear? Write what is missing or wrong in Thai, one to four short sentences. Style does not matter.
+Then the last line is exactly one word:
+YES if the step is done and nothing got worse
+NO if something is missing or wrong"""
+
+
+class Broken(Exception):
+    """It cannot go on; the text is for the user."""
 
 
 class Stumbled(Exception):
     """opencode crashed or hung; the text says how."""
 
 
-class Queue:
-    """The jobs of one project, on disk. Any thread."""
+class Plan:
+    """The goal and the steps of one project, on disk. Any thread."""
 
     def __init__(self, folder, root):
-        self._path = folder / "queue" / (hashlib.sha256(str(root).lower().encode("utf-8")).hexdigest()[:24] + ".json")
+        self._path = folder / "plans" / (hashlib.sha256(str(root).lower().encode("utf-8")).hexdigest()[:24] + ".json")
         self._lock = threading.Lock()
         saved = _read(self._path) or {}
-        self.jobs = [{"id": str(job["id"]), "text": job["text"], "state": job["state"] if job.get("state") in (DONE, FAILED) else WAITING,
-                      "note": str(job.get("note") or ""), "tries": job["tries"] if type(job.get("tries")) is int else 0}
-                     for job in saved.get("jobs") or [] if isinstance(job, dict) and job.get("id") and isinstance(job.get("text"), str)]
-        self.talk = [{"who": str(entry["who"]), "text": str(entry["text"])} for entry in saved.get("talk") or []
-                     if isinstance(entry, dict) and entry.get("who") and entry.get("text")]     # what two models said to each other, see pair.py
-        self.interrupted = bool(saved.get("working"))      # the app or the PC stopped in the middle of a job
-        self._working = False
+        self.goal, self.ready = str(saved.get("goal") or ""), bool(saved.get("ready"))
+        self.interrupted = bool(saved.get("working"))      # the app or the PC stopped in the middle of a step
+        self._working = self.interrupted
+        self.steps = [{"id": str(step["id"]), "text": step["text"], "check": str(step.get("check") or ""), "note": str(step.get("note") or ""),
+                       "state": step["state"] if step.get("state") in (DONE, FAILED) else WAITING, "tries": step["tries"] if type(step.get("tries")) is int else 0}
+                      for step in saved.get("steps") or [] if isinstance(step, dict) and step.get("id") and isinstance(step.get("text"), str)]
 
     def _save(self):
-        _write(self._path, {"jobs": self.jobs, "working": self._working, "talk": self.talk})
+        _write(self._path, {"goal": self.goal, "ready": self.ready, "working": self._working, "steps": self.steps})
 
-    def add(self, text):
-        text = text.strip()[:MAX_TEXT]
+    def start(self, goal, steps):
+        """A new list, which the owner has not agreed to yet."""
         with self._lock:
-            if not text or len(self.jobs) >= MAX_JOBS:
+            self.goal, self.ready, self.steps = goal.strip()[:MAX_TEXT], False, []
+            self._save()
+        for text, check in steps:
+            self.add(text, check)
+
+    def add(self, text, check=""):
+        text = " ".join(text.split())[:MAX_TEXT]
+        with self._lock:
+            if not text or len(self.steps) >= MAX_STEPS:
                 return False
-            self.jobs.append({"id": uuid.uuid4().hex, "text": text, "state": WAITING, "note": "", "tries": 0})
+            self.steps.append({"id": uuid.uuid4().hex, "text": text, "check": " ".join(check.split())[:1000], "state": WAITING, "note": "", "tries": 0})
             self._save()
         return True
 
-    def remove(self, job_id):
+    def remove(self, step_id):
         """Not the one that is being done."""
         with self._lock:
-            self.jobs = [job for job in self.jobs if job["id"] != job_id or job["state"] == DOING]
+            self.steps = [step for step in self.steps if step["id"] != step_id or step["state"] == DOING]
+            self._save()
+
+    def again(self, step_id):
+        self.mark(step_id, state=WAITING, tries=0, note="")
+
+    def approve(self):
+        with self._lock:
+            self.ready = bool(self.steps)
             self._save()
 
     def next(self):
         with self._lock:
-            return next((dict(job) for job in self.jobs if job["state"] == WAITING), None)
+            return next((dict(step) for step in self.steps if step["state"] == WAITING), None)
 
-    def mark(self, job_id, **values):
+    def mark(self, step_id, **values):
         with self._lock:
-            for job in self.jobs:
-                if job["id"] == job_id:
-                    job.update(values)
+            for step in self.steps:
+                if step["id"] == step_id:
+                    step.update(values)
             self._save()
 
     def working(self, on):
         with self._lock:
-            self._working = on
+            self._working = self.interrupted = on
             self._save()
-
-    def say(self, who, text):
-        if text.strip():
-            with self._lock:
-                self.talk = (self.talk + [{"who": who, "text": text.strip()[:2500]}])[-MAX_LINES:]
-                self._save()
 
     def shown(self):
         with self._lock:
-            return [dict(job) for job in self.jobs]
+            return [dict(step) for step in self.steps]
+
+
+def steps_in(text):
+    """[(step, check)] of a plan."""
+    found = []
+    for block in re.split(r"(?im)^[^\w\n]*(?:\d+[^\w\n]+)?STEP\b[^\w\n]*(?:\d+[^\w\n]*)?[:：]", text)[1:]:
+        parts = re.split(r"(?i)[|\s*]*\bCHECK\b\W*?[:：]", block, maxsplit=1)
+        what, check = (" ".join(part.strip(" *`|\n").split()) for part in (parts + [""])[:2])
+        if len(what) > 5:
+            found.append((what[:800], check[:500]))
+    return found[:8]
+
+
+def verdict(text):
+    """(is it good, reason). Anything unclear is not."""
+    lines = [line.strip(" *#`.:-") for line in text.strip().splitlines() if line.strip(" *#`.:-")]
+    word = re.fullmatch(r"(?:.*[\s*:`])?(YES|NO)", lines[-1]) if lines else None
+    return (word.group(1) == "YES", "\n".join(lines[:-1])[:1500]) if word else (False, "ตรวจทานแล้วได้คำตอบไม่ชัด")
+
+
+def try_start(workspace, command, cancel):
+    """(CRASH, SILENT or RUNS, output). No keyboard is there, so a program that asks for input ends with EOFError: that is fine."""
+    code, output = workspace.run_command(command, cancel, START_SECONDS)
+    if "Traceback (most recent call last)" in output and not re.search(r"^EOFError", output[-300:], re.M):
+        return CRASH, output
+    if output.endswith("(stopped after %d seconds)" % START_SECONDS) or "EOFError" in output[-300:]:
+        return RUNS, output
+    if code and "usage" not in output.lower():
+        return CRASH, output
+    return (RUNS if output else SILENT), output
+
+
+def _text(raw):
+    try:
+        return decode(raw).text if raw is not None else ""
+    except ToolError:
+        return ""
 
 
 def weakened(workspace):
-    """What the running task did to tests and to files that belong to the owner, as sentences for opencode."""
-    first, last = {}, {}
+    """What the running step did to tests and to files that belong to the owner, as sentences for opencode."""
+    first, last, found = {}, {}, []
     for change in workspace.current_changes():
         first.setdefault(change.path, change.before)
         last[change.path] = change.after
-    found = []
     for path, before in first.items():
-        after, name = last[path], path.rsplit("/", 1)[-1].lower()
-        if before == after:
+        name = path.rsplit("/", 1)[-1].lower()
+        if before == last[path]:
             continue
         if path.lower().startswith((FOLDER + "/", ".github/", ".codex/", ".claude/")) or name in _RULES:
             found.append("%s belongs to the owner: put back its old content." % path)
-        elif before is not None and _TEST_FILE.search(path.lower()):
-            try:
-                old, new = decode(before).text, decode(after).text if after is not None else ""
-            except ToolError:
-                continue
-            if len(_ONE_TEST.findall(new)) < len(_ONE_TEST.findall(old)):
-                found.append("%s has fewer tests than before: put the removed tests back." % path)
+        elif before is not None and _TEST_FILE.search(path):
+            old, new = _text(before), _text(last[path])
+            gone = [name for name in re.findall(r"\bdef (test\w*)", old) if name not in re.findall(r"\bdef (test\w*)", new)]
+            if gone or len(_ONE_TEST.findall(new)) < len(_ONE_TEST.findall(old)):
+                found.append("%s lost tests: put them back%s." % (path, ": " + ", ".join(gone[:10]) if gone else ""))
             if len(_SKIP.findall(new)) > len(_SKIP.findall(old)):
                 found.append("%s skips tests now: do not skip them." % path)
     return found
 
 
-class Night(Loop):
-    """Same outside as Loop. ``think`` is True or False here."""
+def scratch(workspace, there, wanted=""):
+    """New files that were only made to try something. Kept when the step names them or another file uses them."""
+    new = [name for name in workspace.file_names() if name not in there]
+    suspects = []
+    for name in new:
+        short = name.rsplit("/", 1)[-1]
+        full = workspace.root / name
+        try:
+            empty = full.stat().st_size == 0 and short not in ("__init__.py", ".gitkeep", ".nojekyll")
+            no_test = bool(re.match(r"test_.*\.py$", short)) and not _ONE_TEST.search(_text(full.read_bytes()))
+        except OSError:
+            continue
+        if (empty or no_test or _SCRATCH.search(short)) and short.lower() not in wanted.lower():
+            suspects.append(name)
+    used = ""
+    for name in workspace.file_names() if suspects else ():
+        if name not in suspects:
+            try:
+                used += workspace.load(name).text + "\n"
+            except (ToolError, OSError):
+                continue
+    return [name for name in suspects if not re.search(r"(?<!\w)%s(?!\w)" % re.escape(name.rsplit("/", 1)[-1].rsplit(".", 1)[0]), used)]
 
-    def __init__(self, client, workspace, emit, model, num_ctx, test_command, think, goal, queue, home, partner=""):
-        super().__init__(client, workspace, emit, model, num_ctx, test_command, think, goal, partner=partner, partner_think=think)
-        self.queue, self.home = queue, home
-        self._given, self._green, self._owner, self._tried = bool(self.test_command), None, False, 0
-        self._there = None      # files that were there before the running job
+
+class Night:
+    """``plan_it`` and ``run`` work on one thread; ``finish`` may be called from any other."""
+
+    def __init__(self, client, workspace, emit, model, num_ctx, think, plan, copy, home, test_command="", start_command=""):
+        """``think`` is None for a model that cannot think."""
+        self.client, self.workspace, self.emit, self.model, self.num_ctx, self.think = client, workspace, emit, model, min(num_ctx, opencode.MAX_CONTEXT), think
+        self.plan, self.copy, self.home = plan, copy, home
+        self._test_given, self._start_given = test_command.strip(), start_command.strip()
+        self.test_command, self.start_command = self._test_given, self._start_given
+        self.branch, self._off, self._server = "", threading.Event(), None
+        self._green, self._runs, self._there, self._wanted = None, None, None, ""
+        self._trouble = ""      # what was wrong before the first step
+
+    def finish(self):
+        """Complete the running step, then stop."""
+        self._off.set()
 
     # ----- the worker -----
 
-    def _opencode(self, text, model, cancel, session=""):
-        """One go of opencode; what it changed belongs to the running task, also after Stop or a crash."""
-        before = self.workspace.snapshot(cancel)
+    def _ollama(self, cancel):
+        """One Ollama of our own for the whole night: loading the model again for every question costs minutes."""
+        if self._server is None or not self._server.alive():
+            self._close()
+            try:
+                self.client.unload(self.model)      # a second copy of the model does not fit beside it
+            except OllamaError as error:
+                log.info("Could not unload the model: %s", error)
+            self._server = opencode.Server(self.num_ctx, cancel)
+        return self._server
+
+    def _close(self):
+        server, self._server = self._server, None
+        if server is not None:
+            server.close()
+
+    def _opencode(self, text, cancel, session=""):
+        """One go of opencode; what it changed belongs to the running step, also after Stop or a crash."""
+        server, before = self._ollama(cancel), self.workspace.snapshot(cancel)
         try:
-            self.client.unload(model)       # a second copy of the model does not fit beside it
-        except OllamaError as error:
-            log.info("Could not unload the model: %s", error)
-        try:
-            session, answer, problem = opencode.run(text, self.workspace.root, model, self.num_ctx, self._think[model], self.home, self.emit, cancel, session, LONGEST_JOB)
+            session, answer, problem = opencode.run(text, self.workspace.root, self.model, self.num_ctx, bool(self.think), self.home, self.emit, cancel,
+                                                    session, LONGEST_GO, server)
         finally:
-            self._sweep()
+            if self._there is not None:
+                self._sweep()
             paths, lost = self.workspace.adopt(before)
             if paths:
                 self.emit("opencode_changed", paths)
@@ -172,222 +323,288 @@ class Night(Loop):
         return session, answer
 
     def _sweep(self):
-        """Remove files that this job made and then emptied: opencode itself may not delete."""
-        for name in self.workspace.file_names() if self._there is not None else ():
-            full = self.workspace.root / name
+        """opencode itself may not delete. Everything here was made by the running step and comes back with it."""
+        for name in scratch(self.workspace, self._there, self._wanted):
             try:
-                if name not in self._there and full.name not in ("__init__.py", ".gitkeep", ".nojekyll") and full.stat().st_size == 0:
-                    full.unlink()
+                (self.workspace.root / name).unlink()
             except OSError as error:
-                log.info("An empty file could not be removed: %s", error)
+                log.info("A file could not be removed: %s", error)
 
-    # Loop plans with these two; here the planner is opencode as well, and it must not change anything.
-    def _agent(self, cancel, plan_only):
-        return None
+    def _say(self, messages, length, cancel):
+        """One answer without tools."""
+        answer, _stats = OllamaClient(self._ollama(cancel).url).chat(self.model, messages, None, {"num_ctx": self.num_ctx, "num_predict": length, "temperature": 0.1},
+                                                                     None if self.think is None else False, None, None, cancel)
+        return answer["content"].strip()
 
-    def _run(self, agent, history, model, cancel):
-        self.workspace.begin_task()
-        try:
-            text = history[-1]["content"].replace("with outline, search_text and read_file", "with your tools")
-            return self._opencode(text + "\n\nDo not change any file now.", model, cancel)[1]
-        finally:
-            self._take_back()
+    # ----- facts -----
 
-    def _say(self, model, messages, length, cancel):
-        """With an Ollama of our own: the usual one may be closed during the night."""
-        server = opencode.Server(min(self.num_ctx, opencode.MAX_CONTEXT), cancel)
-        try:
-            answer, _stats = OllamaClient(server.url).chat(model, messages, None, {"num_predict": length, "temperature": 0.1},
-                                                           False if self._think[model] is not None else None, None, None, cancel)
-            return answer["content"].strip()
-        finally:
-            server.close()
+    def _look(self, cancel):
+        """(tests green or None, their output, CRASH, SILENT, RUNS or None, output of the program)"""
+        self.test_command = self._test_given or suggest_test(self.workspace)
+        self.start_command = self._start_given or suggest_start(self.workspace)
+        green = runs = None
+        tested = shown = ""
+        if self.test_command:
+            self.emit("doing", "กำลังรันเทสต์...")
+            code, tested = self.workspace.run_command(self.test_command, cancel, TEST_TIMEOUT)
+            green = code == 0
+            self.emit("tool", {"text": "%s  %s" % ("เทสต์ผ่าน" if green else "เทสต์ไม่ผ่าน", self.test_command), "ok": green, "detail": "exit code %s\n%s" % (code, tested)})
+        if self.start_command:
+            self.emit("doing", "กำลังลองเปิดโปรแกรม...")
+            runs, shown = try_start(self.workspace, self.start_command, cancel)
+            self.emit("tool", {"text": "%s  %s" % ({CRASH: "เปิดโปรแกรมแล้วพัง", SILENT: "เปิดโปรแกรมแล้วไม่มีอะไรขึ้น", RUNS: "เปิดโปรแกรมได้"}[runs], self.start_command),
+                               "ok": runs != CRASH, "detail": shown})
+        return green, tested, runs, shown
 
-    # ----- tests -----
+    def _facts(self, green, runs):
+        return "- Tests: %s\n- The program: %s" % (
+            {True: "they pass (%s)" % self.test_command, False: "they FAIL (%s)" % self.test_command, None: "there are none yet"}[green],
+            "%s (%s)" % (_STATES[runs], self.start_command) if runs is not None else "the app does not know how to start it")
 
-    def _look_for_tests(self):
-        if not self._given:
-            self.test_command = suggest_test(self.workspace)
-
-    def _check(self, cancel):
-        """(are they green, output); (None, "") without tests."""
-        self._look_for_tests()
-        if not self.test_command:
-            return None, ""
-        self.emit("doing", "กำลังรันเทสต์...")
-        code, output = self.workspace.run_command(self.test_command, cancel, TEST_TIMEOUT)
-        self.emit("tool", {"text": "%s  %s" % ("เทสต์ผ่าน" if code == 0 else "เทสต์ไม่ผ่าน", self.test_command), "ok": code == 0,
-                           "detail": "exit code %s\n%s" % (code, output)})
-        return code == 0, output
-
-    def _wrong(self, cancel, must_be_green):
-        """Everything that is broken now, for opencode to read; "" when the work may stay."""
+    def _wrong(self, cancel):
+        """(everything that is broken now, tests, start): sentences for opencode, "" when the work may stay."""
         found = weakened(self.workspace) + new_problems(self.workspace, cancel)
-        green, output = self._check(cancel)
-        # Tests that were red before the job say nothing about it.
-        if green is False and (must_be_green or self._green is not False):
-            found.append("The tests fail: %s\n%s" % (self.test_command, output[-3000:]))
-        elif green is None and must_be_green:
-            found.append("There are still no tests that can be run.")
-        return "\n".join(found), green
+        green, tested, runs, shown = self._look(cancel)
+        # What was red or broken before the step says nothing about it.
+        if green is False and self._green is not False:
+            found.append("The tests fail: %s\n%s" % (self.test_command, tested[-3000:]))
+        elif green is None and self._green is not None:
+            found.append("The tests are gone: put them back.")
+        if runs is not None and runs < (SILENT if self._runs is None else self._runs):
+            found.append("The program is broken: %s. Command: %s\n%s" % (_STATES[runs], self.start_command, shown[-2000:]))
+        return "\n".join(found), green, runs
 
-    # ----- one job -----
+    # ----- safety -----
 
-    def _improve(self, task, cancel):
-        setup = task == TESTS or task == RED % self.test_command
-        self._speak(self.model, "งานที่ %d" % self.number)
-        session, said = self._opencode(DO.format(task=task, goal=GOAL % self.goal if self.goal and not self._owner else ""), self.model, cancel)
-        if not self.workspace.current_diff():
-            session, said = self._opencode(IDLE, self.model, cancel, session)
-            if not self.workspace.current_diff():
-                return NOTHING, self._line(said) or "ไม่ได้ลงมือทำ"
-        reviewed = setup
-        for repair in range(MAX_REPAIRS + 1):
-            wrong, green = self._wrong(cancel, setup)
-            if not wrong and not reviewed:
-                reviewed = True
-                self.emit("doing", "งานที่ %d: ให้ตรวจงานตัวเอง" % self.number)
-                session, said = self._opencode(REVIEW.format(task=task), self.model, cancel, session)
-                wrong, green = self._wrong(cancel, setup)
-            if not wrong:
-                break
-            if repair == MAX_REPAIRS:
-                return UNDONE, "%s (ยังพัง: %s)" % (self._line(said), self._line(wrong)[:200])
-            self.emit("doing", "งานที่ %d: ให้แก้จุดที่พัง" % self.number)
-            session, said = self._opencode(REPAIR.format(problems=wrong), self.model, cancel, session)
+    def _prepare(self, cancel):
+        """Take back what a power cut left half done, then remember this state as the good one."""
+        try:
+            if self.plan.interrupted:
+                branch = git.current_branch(self.workspace)
+                paths, aside = self.copy.restore(self.workspace, branch)
+                self.emit("notice", ("ครั้งก่อนหยุดกลางงาน จึงย้อน %d ไฟล์กลับไปที่ขั้นล่าสุดที่ผ่าน" % len(paths) + (" ของที่ค้างไว้เก็บอยู่ที่ " + aside if aside else ""))
+                          if paths else "ครั้งก่อนหยุดกลางงาน แต่ไม่มีไฟล์ไหนค้าง")
+                self.emit("opencode_changed", paths)
+                self.plan.working(False)
+            self.branch = git.start_branch(self.workspace)
+            self.copy.save(self.workspace, self.branch, cancel)
+        except ToolError as error:
+            raise Broken(str(error)) from error
+
+    def _take_back(self):
+        paths, problem = self.workspace.undo_current()
+        if problem:     # something changed in between: the copy knows the good state
+            try:
+                more, aside = self.copy.restore(self.workspace, self.branch)
+            except ToolError as error:
+                raise Broken("ย้อนงานได้ไม่ครบ จึงหยุด: %s" % error) from error
+            paths += more
+            if aside:
+                self.emit("notice", "ไฟล์ที่เปลี่ยนระหว่างทำงานเก็บไว้ที่ " + aside)
+        if paths:
+            self.emit("opencode_changed", paths)
+
+    # ----- the list -----
+
+    def plan_it(self, goal, cancel):
+        """Read the project and write the steps for the goal. The owner looks at them before anything is done."""
+        try:
+            self._prepare(cancel)
+            green, _tested, runs, _shown = self._look(cancel)
+            code = [name for name in self.workspace.file_names() if name.rsplit(".", 1)[-1] in ("py", "js", "ts", "html", "cs", "java", "go", "rs", "cpp", "c", "ps1")]
+            facts = ("- Files: %s\n" % ", ".join(code[:40]) if code else "- The folder has no code yet.\n") + self._facts(green, runs)
+            question = PLAN.format(goal=goal, facts=facts)
+            self.emit("doing", "AI กำลังอ่านโปรเจกต์และแตกงาน...")
+            self.workspace.begin_task()
+            self.plan.working(True)
+            try:
+                _session, text = self._opencode(question, cancel)
+            finally:
+                self._take_back()       # it may only look
+                self.plan.working(False)
+            steps = steps_in(text)
+            if not steps:
+                text = self._say([{"role": "user", "content": question}, {"role": "assistant", "content": text or "..."}, {"role": "user", "content": LIST_NOW}], 1500, cancel)
+                steps = steps_in(text)
+            if not steps:
+                raise Broken("AI แตกงานไม่ได้ ลองบอกให้ชัดขึ้นว่าอยากให้โปรแกรมทำอะไรได้ หรือเพิ่มงานเองทีละข้อ")
+            if green is False or runs == CRASH or runs == SILENT and self._never_starts():
+                steps.insert(0, (REPAIR_FIRST, "รันเทสต์เดิมแล้วผ่าน และเปิดโปรแกรมแล้วใช้งานได้"))
+            elif code and green is None:
+                steps.insert(0, (TESTS_FIRST, "รันเทสต์แล้วผ่าน"))
+            self.plan.start(goal, steps)
+            self.emit("steps")
+        except Stumbled as error:
+            raise Broken(str(error)) from error
+        finally:
+            self._close()
+
+    def _never_starts(self):
+        """A program with a main() that nobody calls."""
+        for name in self.workspace.file_names():
+            if name.endswith(".py") and "/" not in name and name in self.start_command:
+                try:
+                    text = self.workspace.load(name).text
+                except (ToolError, OSError):
+                    return False
+                return bool(re.search(r"(?m)^def main\(", text)) and not re.search(r"(?m)^(?:if __name__|main\()", text)
+        return False
+
+    # ----- one step -----
+
+    def _list(self, now):
+        return "\n".join("- [%s] %s" % ("NOW" if step["id"] == now else {DONE: "done", FAILED: "could not be done"}.get(step["state"], "later"), step["text"][:200])
+                         for step in self.plan.shown())
+
+    def _judge(self, step, green, runs, cancel):
+        self.emit("doing", "AI กำลังตรวจทาน...")
         diff = self.workspace.current_diff()
-        if not diff:
-            return NOTHING, self._line(said)
-        if not self._owner and not setup:
-            # Nobody asked for this change, so a second look decides whether it is worth keeping.
-            self._speak(self.partner, "งานที่ %d: ตรวจทาน" % self.number)
-            word, reason = self._judge(task, diff, self._line(said), cancel)
-            self.emit("tool", {"text": "ตรวจทาน  " + ("ผ่าน" if word == "KEEP" else "ไม่ผ่าน"), "ok": word == "KEEP", "detail": reason})
-            if word != "KEEP":
-                return UNDONE, "%s (ตรวจทาน: %s)" % (self._line(said), reason[:200])
-        self._green = green
-        return KEPT, self._line(said)
+        good, reason = verdict(self._say([{"role": "user", "content": JUDGE.format(
+            step=step["text"], check=step["check"] or "the step is done", facts=self._facts(green, runs),
+            diff=diff if len(diff) <= MAX_DIFF else diff[:MAX_DIFF] + "\n... (cut here)")}], 700, cancel))
+        self.emit("tool", {"text": "ตรวจทาน  " + ("ผ่าน" if good else "ยังไม่ครบ"), "ok": good, "detail": reason})
+        return good, reason
+
+    def _improve(self, step, cancel):
+        """(done?, text for the owner)"""
+        rules = rules_file(self.workspace)
+        first = step["text"] == REPAIR_FIRST
+        if first:       # the state before the step must not count as an excuse
+            self._green, self._runs = None if self._green is None else True, None if self._runs is None else RUNS
+        facts = "What the app knows now:\n" + self._trouble if first and self._trouble else ""
+        session, said = self._opencode(DO.format(goal=self.plan.goal or step["text"], steps=self._list(step["id"]), step=step["text"], check=step["check"] or "the step is done", facts=facts,
+                                                 rules="\n- Follow the owner's rules in %s." % rules if rules else ""), cancel)
+        if not self.workspace.current_diff():
+            session, said = self._opencode(IDLE, cancel, session)
+        reviewed = False
+        for repair in range(MAX_REPAIRS + 2):
+            wrong, green, runs = self._wrong(cancel)
+            if not wrong:
+                if not self.workspace.current_diff():
+                    return "ALREADY" in said.upper() or first, "มีอยู่แล้ว: " + self._line(said.split(":", 1)[-1]) if "ALREADY" in said.upper() else self._line(said) or "ไม่ได้ลงมือทำ"
+                good, reason = self._judge(step, green, runs, cancel)
+                if good:
+                    self._green, self._runs = green, runs
+                    return True, self._line(said)
+                if reviewed:
+                    return False, "ตรวจทานไม่ผ่าน: " + self._line(reason)
+                reviewed, text = True, CORRECT.format(reason=reason)
+                self.emit("doing", "AI กำลังแก้ตามที่ตรวจทาน...")
+            elif repair >= MAX_REPAIRS:
+                return False, "ยังพัง: " + self._line(wrong)
+            else:
+                text = REPAIR.format(problems=wrong)
+                self.emit("doing", "AI กำลังแก้จุดที่พัง...")
+            session, said = self._opencode(text, cancel, session)
+        return False, "แก้หลายรอบแล้วยังไม่ผ่าน"
 
     def _line(self, text):
         """For the owner. Small models sometimes slip into Chinese; then the changed files say more."""
         if re.search("[\u4e00-\u9fff]", text):
-            return "เสร็จแล้ว แก้ไฟล์: " + ", ".join(sorted({change.path for change in self.workspace.current_changes()})[:10])
-        return " ".join(text.split())[:300]
+            return "แก้ไฟล์: " + ", ".join(sorted({change.path for change in self.workspace.current_changes()})[:10])
+        return " ".join(text.replace("*", "").replace("#", "").split())[:300]
 
-    def _job(self, task, cancel):
-        """(result, text) of one round; the files are as before unless the result is KEPT."""
-        box, emit = {}, self.emit
-
-        def listen(kind, value=None):
-            if kind == "round_end":
-                box.update(value)
-            emit(kind, value)
-        self.emit = listen
-        self.queue.working(True)
-        number, self._there = self.number, set(self.workspace.file_names())
+    def _serve(self, step, cancel):
+        """Do one step; the files are as before unless it is good."""
+        number = [other["id"] for other in self.plan.shown()].index(step["id"]) + 1
+        self.emit("round", "ขั้นที่ %d: %s" % (number, step["text"]))
+        self.plan.mark(step["id"], state=DOING)
+        self.emit("steps")
+        self.workspace.begin_task()
+        self.plan.working(True)
+        self._there, self._wanted = set(self.workspace.file_names()), self.plan.goal + " " + step["text"] + " " + step["check"]
+        before, state, tries, note, good = (self._green, self._runs), WAITING, step["tries"] + 1, step["note"], False
         try:
-            self._round(task, cancel)
-        except Stumbled:
-            self.number = number    # this round did not happen
-            raise
-        finally:
-            self.emit, self._there = emit, None
-            self.queue.working(False)
-        return box["result"], box["text"].split(" → ", 1)[-1]
-
-    def _serve(self, job, cancel):
-        """One job of the owner."""
-        self._owner, tries, state, note = True, job["tries"] + 1, WAITING, job["note"]
-        self.queue.mark(job["id"], state=DOING)
-        self.emit("jobs")
-        try:
-            result, note = self._job(job["text"], cancel)
-            state = DONE if result == KEPT else WAITING if tries < MAX_TRIES else FAILED
-            if result == NOTHING:
-                state = FAILED      # asking again changes nothing
+            good, note = self._improve(step, cancel)
         except Stumbled as error:
-            note, state = str(error), WAITING if tries < MAX_TRIES else FAILED
-            self.emit("notice", "%s %s" % (error, "จะเปิดใหม่แล้วทำงานนี้อีกครั้ง" if state == WAITING else "งานนี้พลาด %d ครั้งแล้ว จึงข้ามไปก่อน" % tries))
+            note = str(error)
         except (OllamaError, Cancelled, Broken):
-            tries -= 1              # not the fault of the job
+            tries -= 1              # not the fault of the step
             raise
         finally:
-            self._owner = False
-            self.queue.mark(job["id"], state=state, note=note, tries=tries)
-            self.emit("jobs")
+            self._there = None
+            paths = sorted({change.path for change in self.workspace.current_changes()}) if good else []
+            if not good:
+                self._green, self._runs = before
+                self._take_back()
+            state = DONE if good else FAILED if tries >= MAX_TRIES else WAITING
+            self.plan.mark(step["id"], state=state, note=note, tries=tries)
+            if not good:
+                self.plan.working(False)
+            self.emit("steps")
+        self._write("เก็บไว้" if good else "ย้อนกลับ", "%s → %s" % (step["text"][:160], note), paths)
+        if good:
+            try:
+                if self.branch and paths:
+                    git.commit(self.workspace, paths + [RECORD], "AI: " + clean(step["text"], self.workspace.root)[:100])
+                self.copy.save(self.workspace, self.branch, cancel=None)
+            except ToolError as error:
+                raise Broken("บันทึกงานที่ผ่านแล้วไม่ได้ จึงหยุด: %s" % error) from error
+            self.plan.working(False)
+        self.emit("round_end", "%s: %s" % ("✓ เก็บไว้" if good else "ย้อนกลับแล้ว" + (" จะลองใหม่อีกครั้ง" if state == WAITING else " ข้ามไปขั้นถัดไป"), note))
 
-    def _own_idea(self, cancel):
+    def _write(self, result, text, paths):
+        line = "- %s | %s | %s%s\n" % (datetime.now().strftime("%Y-%m-%d %H:%M"), result, " ".join(text.split()), " | " + ", ".join(paths) if paths else "")
         try:
-            self._job(self._tasks[0], cancel)
-        except Stumbled as error:
-            self._tried += 1
-            self.emit("notice", "%s จะเปิดใหม่แล้วทำต่อ" % error)
-            if self._tried < 2:
-                return
-        self._tried = 0
-        self._tasks.pop(0)
+            full = self.workspace.resolve(RECORD, writing=True)
+            full.parent.mkdir(parents=True, exist_ok=True)
+            new = not full.exists()
+            with open(full, "a", encoding="utf-8", newline="\n") as file:
+                file.write((HEAD if new else "") + clean(line, self.workspace.root))
+        except (ToolError, OSError) as error:
+            raise Broken("เขียนบันทึกไม่ได้ จึงหยุด: %s" % error) from error
 
     # ----- the whole night -----
 
-    def _start(self, cancel):
-        try:
-            if self.queue.interrupted:
-                aside = git.set_aside(self.workspace)
-                self.emit("notice", "ครั้งก่อนหยุดกลางงาน " + ("เก็บส่วนที่ทำค้างไว้ใน git stash แล้ว จะทำงานนั้นใหม่" if aside else "ไฟล์อาจถูกแก้ไว้บางส่วน จะทำงานนั้นต่อ"))
-                self.queue.working(False)
-            self.branch = git.start_branch(self.workspace)
-        except ToolError as error:
-            raise Broken(str(error)) from error
-        self.emit("notice", "งานที่ผ่านจะบันทึกใน Git branch %s ของเดิมไม่ถูกแตะ" % self.branch if self.branch else
-                  "โฟลเดอร์นี้ไม่ได้ใช้ Git งานที่ผ่านจะอยู่ในไฟล์เลย ย้อนได้ด้วยปุ่มย้อนจนกว่าจะปิดโปรแกรม")
-        self._green, _output = self._check(cancel)
-        if self._green is None:
-            self._tasks.append(TESTS)
-        elif not self._green:
-            self._tasks.append(RED % self.test_command)
-        return bool(self._tasks)
-
     def run(self, cancel):
-        setup, delay = self._start(cancel), 10
+        """Raises Broken, Cancelled or an unexpected error; files are never left half changed."""
+        if not self.plan.ready or not self.plan.next():
+            raise Broken("ยังไม่มีงานที่ตกลงกันไว้")
+        delay = 10
         try:
+            self._prepare(cancel)
+            self.emit("notice", "ขั้นที่ผ่านจะบันทึกใน Git branch %s ของเดิมไม่ถูกแตะ" % self.branch if self.branch else
+                      "โฟลเดอร์นี้ไม่ได้ใช้ Git ขั้นที่ผ่านจะอยู่ในไฟล์เลย และมีสำเนาล่าสุดที่ใช้ได้เก็บไว้ในเครื่อง")
+            self._green, tested, self._runs, shown = self._look(cancel)
+            self._trouble = self._facts(self._green, self._runs) + ("\nOutput of the tests:\n" + tested[-3000:] if self._green is False else "") + (
+                "\nOutput of the program:\n" + shown[-1500:] if self._runs == CRASH else "")
             while not self._off.is_set():
+                step = self.plan.next()
+                if step is None:
+                    break
                 try:
-                    job = self.queue.next()
-                    if setup:
-                        self._own_idea(cancel)
-                        setup = self._tried > 0     # once more after a crash; if it cannot be done, the jobs go on without tests
-                    elif job:
-                        self._serve(job, cancel)
-                    elif self._tasks:
-                        self._own_idea(cancel)
-                    else:
-                        self._plan_unless_off(cancel)
+                    self._serve(step, cancel)
                     delay = 10
-                except Stumbled as error:           # while planning
-                    self.emit("notice", "%s จะเปิดใหม่แล้วทำต่อ" % error)
-                    self._wait(5, cancel)
                 except OllamaError as error:
+                    self._close()
                     self.emit("notice", "Ollama มีปัญหา จะลองใหม่ใน %d วินาที: %s" % (delay, error))
                     self._wait(delay, cancel)
                     delay = min(delay * 2, LONGEST_WAIT)
         finally:
-            self._commit([], "AI loop: record of the rounds")
+            self._close()
             self.emit("notice", self.summary())
 
     def _wait(self, seconds, cancel):
-        """A new job of the owner ends the pause between two searches for work."""
-        for _second in range(int(seconds)):
-            if self._empty and self.queue.next():
-                return
-            super()._wait(1, cancel)
-            if self._off.is_set():
+        for _half in range(int(seconds * 2)):
+            cancel.check()
+            if self._off.wait(0.5):
                 return
 
     def summary(self):
-        jobs = self.queue.shown()
-        lines = ["สรุป: เก็บ %d งาน ย้อน %d งาน ไม่ได้แก้ %d งาน" % (self.counts[KEPT], self.counts[UNDONE], self.counts[NOTHING])]
-        for state, title in ((DONE, "งานของคุณที่เสร็จ"), (FAILED, "งานของคุณที่ทำไม่สำเร็จ"), (WAITING, "ยังไม่ได้ทำ")):
-            chosen = [job for job in jobs if job["state"] == state]
-            if chosen:
-                lines += ["", title + ":"] + ["- %s%s" % (job["text"][:TITLE].replace("\n", " "), " → " + job["note"][:200] if job["note"] else "") for job in chosen[-20:]]
-        return "\n".join(lines + ["", "รายละเอียดทุกงานอยู่ที่ " + RECORD])
+        steps = self.plan.shown()
+        count = {state: sum(step["state"] == state for step in steps) for state in (DONE, FAILED, WAITING)}
+        lines = ["สรุป: เสร็จ %d จาก %d ขั้น" % (count[DONE], len(steps)) + (" ไม่สำเร็จ %d" % count[FAILED] if count[FAILED] else "") + (" ยังไม่ได้ทำ %d" % count[WAITING] if count[WAITING] else "")]
+        marks = {DONE: "✓", FAILED: "✕"}
+        lines += ["%s %s%s" % (marks.get(step["state"], "…"), step["text"][:160], " → " + step["note"][:200] if step["note"] else "") for step in steps]
+        if self._runs is not None:
+            lines += ["", "ตอนนี้: %s" % {CRASH: "เปิดโปรแกรมแล้วพัง", SILENT: "เปิดโปรแกรมแล้วไม่มีอะไรขึ้น", RUNS: "เปิดโปรแกรมได้"}[self._runs] + " ด้วยคำสั่ง " + self.start_command]
+        return "\n".join(lines)
+
+
+def keep_awake(on):
+    """Windows does not go to sleep by itself while this is on; the screen may turn off. Same thread for both calls."""
+    try:
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if on else 0x80000000)
+    except (AttributeError, OSError) as error:
+        log.info("Sleep could not be held off: %s", error)

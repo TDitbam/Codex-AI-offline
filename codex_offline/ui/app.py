@@ -15,7 +15,6 @@ from PySide6.QtWidgets import QApplication
 
 from ..core.elevation import FLAG, is_admin, start_as_admin
 from ..core.store import Store, data_dir
-from ..core.remote import PAGES, WEB
 from ..core.single import Single
 from ..core.voice import CLIPS, PHRASES, SYSTEMS
 from .backend import Backend
@@ -104,10 +103,9 @@ def self_test(report, folder):
         result["screenshot"] = window.grabWindow().save(str(Path(folder) / "window.png"))
         result["command"] = Workspace(folder).run_command("Get-ChildItem env: | ForEach-Object { $_.Name + '=' + $_.Value }")
         result["clips"] = all((CLIPS / (key + ".wav")).is_file() for key in PHRASES)
-        result["web"] = all((WEB / name).is_file() for name, _kind in PAGES.values())
         result["admin"] = is_admin()
         result["frozen"] = bool(getattr(sys, "frozen", False))
-        result["ok"] = result["screenshot"] and result["clips"] and result["web"] and result["command"][0] == 0
+        result["ok"] = result["screenshot"] and result["clips"] and result["command"][0] == 0
         tray.close()
         backend.set_tray(False)
         window.close()
@@ -148,8 +146,6 @@ def main():
     backend.voice.say("app_admin" if is_admin() else "app_ready")
     backend.refreshModels()
     backend.check_update_daily()
-    if store.settings["remote"]:
-        backend.setRemote(True)
     try:
         return app.exec()
     finally:

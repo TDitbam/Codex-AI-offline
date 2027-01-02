@@ -87,7 +87,6 @@ def is_cloud(model):
 class OllamaClient:
     def __init__(self, url=DEFAULT_URL):
         self.host, self.port = parse_url(url)
-        self.embedder = ""      # an embedding model, found by models()
 
     def _open(self, method, path, body, timeout, cancel=None):
         """Returns (response, close). Talks to the socket directly: no system proxy."""
@@ -135,7 +134,7 @@ class OllamaClient:
         return response, close
 
     def models(self, timeout=5.0):
-        """Installed local models: [{name, tools, thinking, vision, insert, size}]."""
+        """Installed local models: [{name, tools, thinking, vision, size}]."""
         response, close = self._open("GET", "/api/tags", None, timeout)
         try:
             reply = json.loads(response.read().decode("utf-8"))
@@ -149,38 +148,11 @@ class OllamaClient:
                 continue
             # Older servers do not report capabilities: assume the best and let chat() say no.
             abilities = model.get("capabilities") or ["completion", "tools"]
-            if "embedding" in abilities and not self.embedder:
-                self.embedder = model["name"]
             if "completion" in abilities:
                 result.append({"name": model["name"], "size": model.get("size", 0),
                                "tools": "tools" in abilities, "thinking": "thinking" in abilities,
-                               "vision": "vision" in abilities, "insert": "insert" in abilities})
+                               "vision": "vision" in abilities})
         return sorted(result, key=lambda m: m["name"])
-
-    def _post(self, path, body, timeout, cancel):
-        response, close = self._open("POST", path, body, timeout, cancel)
-        try:
-            reply = json.loads(response.read().decode("utf-8"))
-        except (OSError, ValueError, http.client.HTTPException) as error:
-            if cancel is not None:
-                cancel.check()
-            raise OllamaError("การเชื่อมต่อกับ Ollama ขาดกลางทาง") from error
-        finally:
-            close()
-        if cancel is not None:
-            cancel.check()
-        return reply
-
-    def generate(self, model, prompt, suffix, options, cancel=None):
-        """Text between ``prompt`` and ``suffix``; only for models with the ability "insert"."""
-        return str(self._post("/api/generate", {"model": model, "prompt": prompt, "suffix": suffix, "stream": False, "options": options,
-                                                "keep_alive": "30m"}, 60, cancel).get("response") or "")
-
-    def embed(self, model, texts, cancel=None):
-        vectors = self._post("/api/embed", {"model": model, "input": texts, "truncate": True}, 300, cancel).get("embeddings") or []
-        if len(vectors) != len(texts):
-            raise OllamaError("โมเดลทำดัชนีตอบไม่ครบ")
-        return vectors
 
     def unload(self, model):
         """Free the graphics memory; the next question loads the model again."""

@@ -1,22 +1,7 @@
 Codex AI Offline - Third-Party Notices
 ======================================
 
-The app uses the programs below. They belong to their authors. The installer can
-add stable-diffusion.cpp, unmodified and under its own license.
-
-
-stable-diffusion.cpp (makes pictures)
--------------------------------------
-Copyright (c) 2023 leejet
-License: MIT - see third_party\image\stable-diffusion.cpp.txt
-Website: https://github.com/leejet/stable-diffusion.cpp
-Release master-1352-400a530, Windows x64, Vulkan. The licenses of ggml, libwebp,
-libwebm, opus and boringssl are in the same folder.
-
-The model files are not included. The app downloads them from Hugging Face when
-the user presses the button: Z-Image-Turbo (Tongyi-MAI, GGUF by leejet),
-Qwen3-4B-Instruct-2507 (Qwen, GGUF by unsloth) and the VAE (Comfy-Org).
-All three are listed as Apache License 2.0.
+The app uses the programs below. They belong to their authors.
 
 
 VB-CABLE Virtual Audio Driver (spoken notices into the microphone)
@@ -31,8 +16,8 @@ VB-CABLE is a donationware, all participations are welcome. The app only looks
 whether it is installed.
 
 
-opencode (does whole jobs, optional)
-------------------------------------
+opencode (writes the code)
+--------------------------
 Copyright (c) 2025 opencode
 License: MIT - https://github.com/anomalyco/opencode/blob/dev/LICENSE
 Website: https://opencode.ai

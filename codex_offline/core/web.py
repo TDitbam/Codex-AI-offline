@@ -23,10 +23,10 @@ from datetime import datetime
 from email.utils import parsedate_to_datetime
 from html import unescape
 from html.parser import HTMLParser
-from urllib.parse import parse_qsl, quote, urldefrag, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import quote, urldefrag, urlencode, urljoin, urlsplit, urlunsplit
 
 from .. import __version__
-from .agent import tool_of
+from .chat import tool_of
 from .worklog import clean
 from .workspace import ToolError
 
@@ -250,18 +250,6 @@ def wikipedia(query, language="en"):
     return [(page["title"] + " - Wikipedia", page["fullurl"], page.get("extract") or "") for page in found]
 
 
-def stackoverflow(query):
-    items = _json("https://api.stackexchange.com/2.3/search/advanced?" + urlencode({"order": "desc", "sort": "relevance", "q": query, "site": "stackoverflow",
-                                                                                    "pagesize": 4, "filter": "withbody"}), None, {"Accept-Encoding": "identity"})["items"]
-    return [(_plain(item["title"]) + " - Stack Overflow", item["link"], ("มีคำตอบ: " if item.get("is_answered") else "ยังไม่มีคำตอบ: ") + _plain(item.get("body"))) for item in items]
-
-
-def github(query):
-    items = _json("https://api.github.com/search/repositories?per_page=4&q=" + quote(query))["items"]
-    return [(item["full_name"] + " - GitHub", item["html_url"], "%s (%s ดาว แก้ล่าสุด %s)" % (item.get("description") or "", item.get("stargazers_count"), str(item.get("pushed_at"))[:10]))
-            for item in items]
-
-
 def hackernews(query):
     hits = _json("https://hn.algolia.com/api/v1/search?tags=story&hitsPerPage=4&query=" + quote(query))["hits"]
     return [(hit["title"] + " - Hacker News", hit.get("url") or "https://news.ycombinator.com/item?id=" + hit["objectID"],
@@ -375,10 +363,9 @@ def rank(query, groups):
 class Web:
     """For one question. ``given``: what the user wrote, whose addresses may be opened."""
 
-    def __init__(self, key="", technical=False, max_chars=6000, given="", known=(), library=None):
-        self.key, self.technical, self.max_chars = key, technical, max_chars
+    def __init__(self, key="", max_chars=6000, given="", known=()):
+        self.key, self.max_chars = key, max_chars
         self.known = {self._same(url) for url in known} | {self._same(url) for url in URL.findall(given)}
-        self.library = library      # keeps the pages that were read
         self.found = []     # addresses to remember for the next question
 
     @staticmethod
@@ -415,8 +402,6 @@ class Web:
                 sources = sources[-1:]      # an encyclopedia or a portal has no news of today
         if not thai and len(sources) > 1:
             sources.append(("Hacker News", 0.0, lambda: hackernews(query)))
-            if self.technical:
-                sources += [("Stack Overflow", 0.2, lambda: stackoverflow(query)), ("GitHub", 0.1, lambda: github(query))]
         groups, problems = self._all(sources, cancel)
         results = rank(query, groups)
         if not results:
@@ -479,11 +464,6 @@ class Web:
         title, text, links = readable(address, kind, data)
         if not text:
             raise ToolError("หน้านี้ไม่มีข้อความให้อ่าน อาจต้องใช้เบราว์เซอร์หรือล็อกอิน")
-        if self.library is not None:
-            try:
-                self.library.add(address, title, text)
-            except ToolError:
-                pass        # the page can be read all the same
         piece, part, parts = part_of(text, args.get("part"), self.max_chars)
         for _words, link in links[:MAX_LINKS]:
             self._allow(link)

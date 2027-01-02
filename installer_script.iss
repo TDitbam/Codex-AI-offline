@@ -42,10 +42,6 @@ ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
 
-; Optional programs; tools\fetch_third_party.py gets them (fixed versions, SHA-256).
-#ifexist "third_party\image\sd-cli.exe"
-  #define WithImage
-#endif
 ; VB-CABLE must not be part of another installer without the agreement of its author (its readme.txt),
 ; so it is only added by build_release.ps1 -WithCable. Never publish such an installer without that agreement.
 #ifdef AddCable
@@ -59,9 +55,6 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
-#ifdef WithImage
-Name: "image"; Description: "{cm:AddImage}"; GroupDescription: "{cm:Extras}"
-#endif
 #ifdef WithCable
 ; Shown only when VB-CABLE is not installed yet. Never uninstalled with the app.
 Name: "vbcable"; Description: "{cm:AddCable}"; GroupDescription: "{cm:Extras}"; Flags: unchecked; Check: not VbCableInstalled
@@ -70,8 +63,6 @@ Name: "vbcable"; Description: "{cm:AddCable}"; GroupDescription: "{cm:Extras}"; 
 [CustomMessages]
 thai.Extras=โปรแกรมเสริม:
 english.Extras=Extra programs:
-thai.AddImage=ตัวสร้างรูป stable-diffusion.cpp (โมเดล 6.5 GB ดาวน์โหลดภายหลังในโปรแกรม)
-english.AddImage=Picture maker stable-diffusion.cpp (its 6.5 GB model is downloaded later in the app)
 thai.AddCable=VB-CABLE ของ VB-Audio สำหรับส่งเสียงเข้าไมค์ (donationware, www.vb-cable.com) ต้องรีสตาร์ตเครื่อง
 english.AddCable=VB-CABLE by VB-Audio, sends the spoken notices to a microphone (donationware, www.vb-cable.com), needs a restart
 thai.CableRun=กำลังติดตั้ง VB-CABLE...
@@ -82,9 +73,6 @@ english.CableBad=VB-CABLE was not installed: its digital signature is not valid.
 [Files]
 Source: "dist\CodexAIOffline\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
-#ifdef WithImage
-Source: "third_party\image\*"; Excludes: "sd-server.exe,start-server.*"; DestDir: "{app}\third_party\image"; Flags: ignoreversion; Tasks: image
-#endif
 #ifdef WithCable
 Source: "third_party\vbcable\*"; DestDir: "{app}\third_party\vbcable"; Flags: ignoreversion; Tasks: vbcable
 #endif
@@ -92,6 +80,8 @@ Source: "third_party\vbcable\*"; DestDir: "{app}\third_party\vbcable"; Flags: ig
 [InstallDelete]
 ; No old library files next to the new ones. Chats and settings are in %APPDATA% and stay.
 Type: filesandordirs; Name: "{app}\parts"
+; The picture maker of 0.5.0 to 0.9.1.
+Type: filesandordirs; Name: "{app}\third_party\image"
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; AppUserModelID: "{#MyAppId}"

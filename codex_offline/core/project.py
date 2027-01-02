@@ -1,7 +1,5 @@
-"""What a project tells the AI: its rules file, and a guess of its test command."""
+"""What a project tells the AI: its rules file, and a guess of how it is tested and started."""
 import json
-
-from .workspace import ToolError
 
 RULES_FILES = ("CODEX.md", "AGENTS.md", "CLAUDE.md")  # the first one found is used
 TEMPLATE = """# กติกาของโปรเจกต์นี้
@@ -21,17 +19,6 @@ def rules_file(workspace):
     return ""
 
 
-def read_rules(workspace, max_bytes):
-    """(name, text, was it cut); empty when there are no rules or they cannot be read."""
-    name = rules_file(workspace)
-    try:
-        text = workspace.load(name).text.strip() if name else ""
-    except (ToolError, OSError):
-        text = ""
-    raw = text.encode("utf-8")
-    return name if text else "", raw[:max_bytes].decode("utf-8", "ignore"), len(raw) > max_bytes
-
-
 def create_rules(workspace):
     """The rules file, made from the template if there is none."""
     name = rules_file(workspace)
@@ -42,13 +29,8 @@ def create_rules(workspace):
     return name
 
 
-def hook_command(command, path=""):
-    """The user's command with {file} filled in, quoted so that no file name can become a command."""
-    return command.replace("{file}", "'" + path.replace("'", "''") + "'")
-
-
 def suggest_test(workspace):
-    """Only a suggestion for the settings; nothing runs until the user turned it on."""
+    """The command, or ""."""
     root = workspace.root
     try:
         if (root / "run_tests.ps1").is_file():
@@ -65,6 +47,24 @@ def suggest_test(workspace):
                 else "python -m unittest discover -s tests"
         if any(root.glob("test_*.py")):
             return "python -m unittest"
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    return ""
+
+
+def suggest_start(workspace):
+    """The command that starts the program, or ""."""
+    root = workspace.root
+    try:
+        if (root / "package.json").is_file() and "start" in json.loads((root / "package.json").read_text(encoding="utf-8")).get("scripts", {}):
+            return "npm start"
+        names = [path.name for path in sorted(root.glob("*.py")) if not path.name.startswith("test_") and path.name not in ("setup.py", "conftest.py")]
+        for wanted in ("main.py", "app.py", root.name + ".py"):
+            if wanted in names:
+                return 'python "%s"' % wanted
+        started = [name for name in names if "__main__" in (root / name).read_text(encoding="utf-8", errors="replace")]
+        if len(started or names) == 1:
+            return 'python "%s"' % (started or names)[0]
     except (OSError, ValueError, AttributeError, TypeError):
         pass
     return ""

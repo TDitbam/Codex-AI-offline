@@ -9,9 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codex_offline import __version__  # noqa: E402
-from codex_offline.core.agent import IMAGE_TOOL, READING, TOOLS  # noqa: E402
-from codex_offline.core import library, web  # noqa: E402
-from codex_offline.core.commands import BUILTIN  # noqa: E402
+from codex_offline.core import web  # noqa: E402
 from codex_offline.core.store import DEFAULTS  # noqa: E402
 from codex_offline.core.voice import PHRASES, SYSTEMS  # noqa: E402
 
@@ -38,18 +36,14 @@ def build(text):
     head, mark, _old = text.partition(MARK)
     if not mark:
         raise SystemExit("marker not found in %s" % DOC)
-    online = [web.SEARCH_TOOL, web.PAGE_TOOL, library.SEARCH_TOOL, library.READ_TOOL]
-    looking = {*READING, *(tool["function"]["name"] for tool in online)}
-    tools = [tool["function"] for tool in TOOLS + [IMAGE_TOOL, *online]]
+    tools = [tool["function"] for tool in (web.SEARCH_TOOL, web.PAGE_TOOL)]
     parts = [
-        ("ก. คำสั่ง", table(("คำสั่ง", "หน้าที่"), [("`/%s`" % name, title) for name, (title, _prompt) in BUILTIN.items()])),
-        ("ข. เครื่องมือของ AI", table(("ชื่อ", "พารามิเตอร์", "คำอธิบายที่โมเดลเห็น", "ใช้ในโหมดวางแผน"), [
-            ("`%s`" % tool["name"], ", ".join(tool["parameters"]["properties"]), tool["description"],
-             "ได้" if tool["name"] in looking else "ไม่ได้") for tool in tools])),
-        ("ค. ค่าเริ่มต้นใน settings.json", table(("คีย์", "ค่า"), [("`%s`" % key, "`%s`" % json.dumps(value)) for key, value in DEFAULTS.items()])),
-        ("ง. ประโยคของ System TTS", table(("ระบบ", "คีย์", "ประโยค"), [
+        ("ก. เครื่องมือของ AI ในแชทปกติ", table(("ชื่อ", "พารามิเตอร์", "คำอธิบายที่โมเดลเห็น"), [
+            ("`%s`" % tool["name"], ", ".join(tool["parameters"]["properties"]), tool["description"]) for tool in tools])),
+        ("ข. ค่าเริ่มต้นใน settings.json", table(("คีย์", "ค่า"), [("`%s`" % key, "`%s`" % json.dumps(value)) for key, value in DEFAULTS.items()])),
+        ("ค. ประโยคของ System TTS", table(("ระบบ", "คีย์", "ประโยค"), [
             (SYSTEMS[key.split("_")[0]], "`%s`" % key, phrase) for key, phrase in PHRASES.items()])),
-        ("จ. ไฟล์โค้ด", table(("ไฟล์", "คำอธิบายในโค้ด", "คลาสและฟังก์ชัน"), modules())),
+        ("ง. ไฟล์โค้ด", table(("ไฟล์", "คำอธิบายในโค้ด", "คลาสและฟังก์ชัน"), modules())),
     ]
     return head + mark + "\n\n" + "\n\n".join("## ภาคผนวก %s\n\n%s" % part for part in parts) + "\n"
 

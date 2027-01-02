@@ -8,7 +8,7 @@ import "components"
 ApplicationWindow {
     id: root
     readonly property var s: Backend.state
-    title: (s.workspace_name ? s.workspace_name + " - " : "") + "Codex AI Offline" + (s.is_admin ? " (Admin)" : "")
+    title: (s.mode !== "chat" && s.project_name ? s.project_name + " - " : "") + "Codex AI Offline" + (s.is_admin ? " (Admin)" : "")
     width: 1360
     height: 860
     minimumWidth: 900
@@ -21,6 +21,7 @@ ApplicationWindow {
     function leaveFile(action) {
         if (s.dirty) { pending = action; unsaved.open() } else action()
     }
+    readonly property bool talk: s.mode === "chat"
     function send() { if (Backend.send(input.text)) { input.clear(); chat.follow = true } }
 
     onClosing: function(close) {
@@ -59,44 +60,6 @@ ApplicationWindow {
         }
     }
 
-    Dialog {
-        id: autoRun
-        objectName: "autoRunDialog"
-        anchors.centerIn: parent
-        width: 480
-        modal: true
-        padding: 20
-        background: Rectangle { color: Theme.surface; radius: Theme.radius; border.color: Theme.border }
-        contentItem: ColumnLayout {
-            spacing: 14
-            Text { text: "ให้ AI รันคำสั่งเองโดยไม่ถาม?"; color: Theme.text; font.bold: true; font.pixelSize: Theme.sectionSize }
-            Text {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                color: Theme.text
-                text: "คำสั่งทำได้ทุกอย่างที่คุณทำได้ และย้อนกลับไม่ได้ โปรแกรมที่ AI เขียนเองก็จะรันได้ทันที"
-            }
-            Text {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                color: Theme.muted
-                text: "ยังถามเมื่อเห็นคำสั่งลบไฟล์ git push ใช้เน็ต เปลี่ยนค่า Windows หรือยุ่งกับที่นอกโปรเจกต์ แต่จับได้ไม่ครบทุกแบบ ควรใช้กับโปรเจกต์ที่มี Git หรือสำรองไว้แล้ว"
-            }
-            Text {
-                visible: root.s.is_admin
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                color: Theme.warning
-                text: "ตอนนี้เปิดด้วยสิทธิ์ admin คำสั่งของ AI จะแก้ไฟล์ระบบและการตั้งค่า Windows ได้ด้วย"
-            }
-            RowLayout {
-                spacing: 8
-                AppButton { kind: "neutral"; label: "ไม่เปิด"; onClicked: autoRun.close() }
-                AppButton { objectName: "autoRunYes"; kind: "danger"; label: "เปิดใช้"; onClicked: { autoRun.close(); Backend.setSetting("auto_run", true) } }
-            }
-        }
-    }
-
     SplitView {
         anchors.fill: parent
         handle: Rectangle { implicitWidth: 4; color: SplitHandle.hovered ? Theme.accent : Theme.border }
@@ -105,7 +68,7 @@ ApplicationWindow {
             SplitView.preferredWidth: 250
             SplitView.minimumWidth: 180
             onSettings: settings.open()
-            onTalk: root.leaveFile(function() { Backend.openTalk() })
+            onMode: function(mode) { root.leaveFile(function() { Backend.setMode(mode) }) }
             onPickFolder: root.leaveFile(function() { folderDialog.open() })
             onOpenFile: function(path) { root.leaveFile(function() { Backend.openFile(path) }) }
         }
@@ -134,53 +97,13 @@ ApplicationWindow {
                     enabled: root.s.can_think && !root.s.busy
                     onToggled: Backend.setSetting("think", checked)
                 }
-                AppSwitch {
-                    height: Theme.controlHeight
-                    label: "วางแผนอย่างเดียว"
-                    visible: !root.s.talk
-                    checked: root.s.plan_only
-                    enabled: !root.s.busy
-                    onToggled: Backend.setSetting("plan_only", checked)
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    ToolTip.text: "AI อ่านโค้ดและเสนอแผน แต่แก้ไฟล์และรันคำสั่งไม่ได้"
-                }
-                AppSwitch {
-                    height: Theme.controlHeight
-                    label: "แก้ไฟล์โดยไม่ต้องถาม"
-                    visible: !root.s.talk && !root.s.opencode_on
-                    checked: root.s.auto_edit
-                    enabled: !root.s.busy
-                    onToggled: Backend.setSetting("auto_edit", checked)
-                }
-                AppSwitch {
-                    objectName: "autoRunSwitch"
-                    height: Theme.controlHeight
-                    label: "รันคำสั่งโดยไม่ต้องถาม"
-                    visible: !root.s.talk && !root.s.opencode_on
-                    checked: root.s.auto_run
-                    onToggled: {        // also while the AI works: off counts from the next command
-                        if (checked) autoRun.open(); else Backend.setSetting("auto_run", false)
-                        checked = Qt.binding(function() { return root.s.auto_run })
-                    }
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    ToolTip.text: "คำสั่งเสี่ยง เช่น ลบไฟล์ git push หรือใช้เน็ต ยังถามเหมือนเดิม\nปิดกลางงานได้ มีผลตั้งแต่คำสั่งถัดไป"
-                }
-                OpencodePanel { visible: !root.s.talk }
-                ImagePanel {}
-                WebPanel {}
-                LibraryPanel {}
-                LoopPanel { visible: !root.s.talk }
+                WebPanel { visible: root.talk }
                 ProjectPanel {
-                    visible: !root.s.talk
+                    visible: !root.talk
                     onOpenRules: root.leaveFile(function() { Backend.openRules() })
-                    onOpenLog: function(memory) { root.leaveFile(function() { Backend.openLog(memory) }) }
+                    onOpenLog: root.leaveFile(function() { Backend.openLog() })
                 }
-                RemotePanel {}
-                SystemTts {}
-                AppButton { kind: "ghost"; label: "ย้อนการแก้ล่าสุด"; visible: !root.s.talk; enabled: root.s.can_undo && !root.s.busy; onClicked: Backend.undo() }
-                AppButton { kind: "ghost"; label: "ย้อนทั้งงาน (" + root.s.undo_count + ")"; visible: root.s.undo_count > 1; enabled: !root.s.busy; onClicked: Backend.undoTask() }
+                AppButton { objectName: "undoButton"; kind: "ghost"; label: "ย้อนงานล่าสุด (" + root.s.undo_count + " ไฟล์)"; visible: !root.talk && root.s.can_undo; enabled: !root.s.busy; onClicked: Backend.undoTask() }
                 AppButton { kind: "cyan"; label: "เปิด Ollama"; visible: !root.s.online; onClicked: Backend.startOllama() }
             }
             Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
@@ -218,15 +141,16 @@ ApplicationWindow {
                         wrapMode: Text.Wrap
                         color: Theme.text
                         font.pixelSize: 20
-                        text: root.s.talk ? "คุยเรื่องอะไรดี" : root.s.workspace ? "อยากให้ช่วยเขียนอะไร" : "เริ่มจากเลือกโฟลเดอร์โปรเจกต์"
+                        text: root.talk ? "คุยเรื่องอะไรดี" : !root.s.workspace ? "เลือกโฟลเดอร์โปรเจกต์ก่อน" : root.s.mode === "code" ? "อยากให้แก้หรือเขียนอะไร" : "อยากได้อะไรตอนตื่นมา"
                     }
                     Text {
                         width: parent.width
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
                         color: Theme.muted
-                        text: root.s.talk ? "ถามหรือคุยได้ทุกเรื่อง AI ทำงานในเครื่องนี้ " + (root.s.web ? "และค้นเว็บได้" : "ไม่ใช้เน็ต จึงไม่รู้ข่าวล่าสุด") + " มองไม่เห็นไฟล์ของคุณ" + (root.s.draw === "ready" ? " อยากได้รูปก็พิมพ์บอกได้เลย" : "") :
-                              "AI ทำงานในเครื่องนี้ผ่าน Ollama อ่านและแก้ไฟล์ได้เฉพาะในโฟลเดอร์ที่เลือก และถามก่อนแก้ไฟล์หรือรันคำสั่ง"
+                        text: root.talk ? "ถามหรือคุยได้ทุกเรื่อง AI ทำงานในเครื่องนี้ " + (root.s.web ? "และค้นเว็บได้" : "ไม่ใช้เน็ต จึงไม่รู้ข่าวล่าสุด") + " มองไม่เห็นไฟล์ของคุณ" :
+                              root.s.mode === "code" ? "สั่งทีละงาน AI แก้ไฟล์และรันคำสั่งในโฟลเดอร์ที่เลือกเองโดยไม่ถาม ไม่ถูกใจกดย้อนได้" :
+                              "บอกสิ่งที่อยากได้ในช่องข้างล่าง ให้ AI แตกงาน ดูรายการ แล้วกดเริ่มทำ ทิ้งไว้ข้ามคืนได้"
                     }
                     AppButton {
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -234,54 +158,13 @@ ApplicationWindow {
                         label: "เลือกโฟลเดอร์"
                         onClicked: folderDialog.open()
                     }
-                    AppButton {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        visible: !root.s.workspace
-                        kind: "neutral"
-                        label: "แชททั่วไป"
-                        onClicked: Backend.openTalk()
-                    }
                 }
             }
 
-            PlanCard { Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 8 }
-            PermissionCard { Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 8 }
+            OpencodeCard { Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 8 }
+            NightPanel { visible: root.s.mode === "night"; Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 2 }
 
             // ----- question -----
-            Rectangle {
-                objectName: "suggestions"
-                readonly property var found: input.activeFocus ? input.found : []
-                visible: found.length > 0
-                Layout.fillWidth: true
-                Layout.leftMargin: 16
-                Layout.rightMargin: 16
-                Layout.bottomMargin: 6
-                implicitHeight: Math.min(choices.contentHeight, 220) + 8
-                radius: Theme.radiusSmall
-                color: Theme.surface
-                border.color: Theme.border
-                ListView {
-                    id: choices
-                    anchors.fill: parent
-                    anchors.margins: 4
-                    clip: true
-                    model: parent.found
-                    ScrollBar.vertical: ScrollBar {}
-                    delegate: Rectangle {
-                        id: choice
-                        required property var modelData
-                        required property int index
-                        width: ListView.view.width
-                        height: 28
-                        radius: 6
-                        color: over.hovered || index === 0 ? Theme.surfaceHover : "transparent"
-                        HoverHandler { id: over }
-                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: input.take(choice.modelData.text) }
-                        Text { x: 10; height: parent.height; width: parent.width - 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
-                               text: choice.modelData.label + (choice.index === 0 ? "   (Tab)" : ""); textFormat: Text.PlainText; color: Theme.text }
-                    }
-                }
-            }
             RowLayout {
                 visible: root.s.images.length > 0
                 Layout.leftMargin: 18
@@ -291,6 +174,7 @@ ApplicationWindow {
                 AppButton { implicitHeight: 26; kind: "ghost"; label: "เอาออก"; font.pixelSize: Theme.smallSize; onClicked: Backend.clearImages() }
             }
             RowLayout {
+                visible: root.s.mode !== "night"
                 Layout.fillWidth: true
                 Layout.leftMargin: 16
                 Layout.rightMargin: 16
@@ -298,6 +182,7 @@ ApplicationWindow {
                 AppButton {
                     Layout.alignment: Qt.AlignBottom
                     implicitHeight: 44
+                    visible: root.talk
                     kind: "neutral"
                     label: "แนบรูป"
                     enabled: !!root.s.workspace && !root.s.busy
@@ -313,13 +198,10 @@ ApplicationWindow {
                     TextArea {
                         id: input
                         objectName: "questionInput"
-                        property var found: []
-                        function take(text) { input.text = text; cursorPosition = length; forceActiveFocus() }
-                        onTextChanged: found = Backend.suggest(text)
                         padding: 12
                         focus: true
                         enabled: !!root.s.workspace
-                        placeholderText: root.s.talk ? "พิมพ์ข้อความ  (Enter ส่ง, Shift+Enter ขึ้นบรรทัดใหม่)" : "พิมพ์งานที่อยากให้ทำ  (Enter ส่ง, Shift+Enter ขึ้นบรรทัดใหม่, / คำสั่ง, @ แนบไฟล์)"
+                        placeholderText: root.talk ? "พิมพ์ข้อความ  (Enter ส่ง, Shift+Enter ขึ้นบรรทัดใหม่)" : "พิมพ์งานที่อยากให้ทำ  (Enter ส่ง, Shift+Enter ขึ้นบรรทัดใหม่)"
                         placeholderTextColor: "#6B7482"
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.Wrap
@@ -328,8 +210,6 @@ ApplicationWindow {
                         font.pixelSize: Theme.boldSize
                         background: null
                         Keys.onPressed: function(event) {
-                            if (event.key === Qt.Key_Tab && found.length) { event.accepted = true; take(found[0].text); return }
-                            if (event.key === Qt.Key_Escape && found.length) { event.accepted = true; found = []; return }
                             if (event.matches(StandardKey.Paste) && Backend.pasteImage()) { event.accepted = true; return }
                             if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
                                 event.accepted = true

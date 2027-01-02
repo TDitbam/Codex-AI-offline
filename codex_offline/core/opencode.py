@@ -16,7 +16,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from .images import fetch, model_folder
+from .download import fetch, program_folder
 from .ollama import OllamaError
 from .process import NO_WINDOW, popen
 from .workspace import ToolError, _kill_tree
@@ -40,7 +40,7 @@ class Unready(OllamaError):
 
 
 def folder():
-    return model_folder() / ("opencode-" + VERSION)
+    return program_folder() / ("opencode-" + VERSION)
 
 
 def program():
@@ -150,17 +150,18 @@ def row(part, root):
     return {"text": text[:400], "ok": ok, "detail": (detail if isinstance(detail, str) else json.dumps(detail, ensure_ascii=False))[:8000]}
 
 
-def run(question, root, model, num_ctx, think, home, emit, cancel, session="", limit=0):
-    """One job from start to end. ``emit`` as in Agent. Returns (session for the next question, last answer, problem or "").
+def run(question, root, model, num_ctx, think, home, emit, cancel, session="", limit=0, server=None):
+    """One job from start to end. ``emit(kind, value)``: doing, tool, text. Returns (session for the next question, last answer, problem or "").
 
-    ``limit``: the most seconds it may take, 0 for no end.
+    ``limit``: the most seconds it may take, 0 for no end. ``server``: one that stays open for the next question.
     """
     start = program()
     if start is None:
         raise ToolError("ยังไม่ได้ดาวน์โหลด opencode")
     num_ctx = min(num_ctx, MAX_CONTEXT)
     emit("doing", "กำลังเตรียม opencode...")
-    server = Server(num_ctx, cancel)
+    own = server is None
+    server = server or Server(num_ctx, cancel)
     process = None
     try:
         home = Path(home)
@@ -219,4 +220,5 @@ def run(question, root, model, num_ctx, think, home, emit, cancel, session="", l
     finally:
         if process is not None and process.poll() is None:
             _kill_tree(process)
-        server.close()
+        if own:
+            server.close()

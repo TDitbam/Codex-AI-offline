@@ -3,12 +3,13 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import CodexOffline
 
-// Project folder, its chats and its files.
+// The three modes, the project, its chats and its files.
 Rectangle {
     id: side
     readonly property var s: Backend.state
+    readonly property bool talk: s.mode === "chat"
     signal pickFolder()
-    signal talk()
+    signal mode(string name)
     signal settings()
     signal openFile(string path)
     color: Theme.sidebar
@@ -25,24 +26,35 @@ Rectangle {
         spacing: 8
 
         Text { text: "Codex AI Offline"; color: Theme.text; font.bold: true; font.pixelSize: Theme.sectionSize }
-        AppButton {
-            Layout.fillWidth: true
-            kind: "neutral"
-            label: side.s.project_name || "เลือกโฟลเดอร์โปรเจกต์"
-            enabled: !side.s.busy
-            opacity: side.s.talk ? 0.7 : 1
-            onClicked: side.s.talk && side.s.project_name ? Backend.openProject() : side.pickFolder()
-            ToolTip.visible: hovered && !!side.s.project_name
-            ToolTip.delay: 500
-            ToolTip.text: side.s.talk ? "กลับไปที่โปรเจกต์" : side.s.workspace + "\nกดเพื่อเปลี่ยนโฟลเดอร์"
+        Repeater {
+            model: [{ key: "chat", label: "แชทปกติ", about: "ถาม คุย คิดงาน ไม่แตะไฟล์" },
+                    { key: "code", label: "เขียนโค้ด", about: "สั่งทีละงาน แล้วดูมันทำ" },
+                    { key: "night", label: "เขียนโค้ด 24 ชม.", about: "สั่งเป็นชุดแล้วทิ้งไว้" }]
+            delegate: AppButton {
+                required property var modelData
+                objectName: "mode_" + modelData.key
+                Layout.fillWidth: true
+                kind: side.s.mode === modelData.key ? "primary" : "neutral"
+                label: modelData.label
+                enabled: !side.s.busy
+                onClicked: side.mode(modelData.key)
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+                ToolTip.text: modelData.about
+            }
         }
+        Heading { visible: !side.talk; text: "โปรเจกต์"; Layout.topMargin: 6 }
         AppButton {
-            objectName: "talkButton"
+            objectName: "folderButton"
+            visible: !side.talk
             Layout.fillWidth: true
-            kind: side.s.talk ? "primary" : "neutral"
-            label: "แชททั่วไป"
+            kind: side.s.workspace ? "ghost" : "primary"
+            label: side.s.workspace ? side.s.project_name : "เลือกโฟลเดอร์"
             enabled: !side.s.busy
-            onClicked: side.talk()
+            onClicked: side.pickFolder()
+            ToolTip.visible: hovered && !!side.s.workspace
+            ToolTip.delay: 500
+            ToolTip.text: side.s.workspace + "\nกดเพื่อเปลี่ยนโฟลเดอร์"
         }
 
         RowLayout {
@@ -54,7 +66,7 @@ Rectangle {
         }
         ListView {
             Layout.fillWidth: true
-            Layout.fillHeight: side.s.talk
+            Layout.fillHeight: side.talk
             Layout.preferredHeight: Math.min(contentHeight, side.height * 0.28)
             clip: true
             model: Backend.sessions
@@ -96,7 +108,7 @@ Rectangle {
         }
 
         RowLayout {
-            visible: !side.s.talk
+            visible: !side.talk
             Layout.fillWidth: true
             Layout.topMargin: 6
             Heading { text: "ไฟล์"; Layout.fillWidth: true }
@@ -105,7 +117,7 @@ Rectangle {
         }
         ListView {
             objectName: "fileList"
-            visible: !side.s.talk
+            visible: !side.talk
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true

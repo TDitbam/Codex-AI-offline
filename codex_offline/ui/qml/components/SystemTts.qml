@@ -77,10 +77,6 @@ AppButton {
                 AppButton { Layout.fillWidth: true; implicitHeight: 32; kind: "neutral"; label: "เข้าไมค์ทั้งหมด"; enabled: button.on > 0; onClicked: Backend.setTts("", true, true) }
                 AppButton { Layout.fillWidth: true; implicitHeight: 32; kind: "neutral"; label: "ไม่เข้าไมค์เลย"; onClicked: Backend.setTts("", false, true) }
             }
-            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
-            AppSwitch { objectName: "readSwitch"; label: "อ่านคำตอบของ AI ออกลำโพง"; checked: button.s.read_aloud; onToggled: Backend.setReadAloud(checked) }
-            Text { Layout.fillWidth: true; visible: text.length > 0; wrapMode: Text.Wrap; color: Theme.warning; font.pixelSize: Theme.smallSize; text: button.s.read_note }
-            AppButton { Layout.fillWidth: true; implicitHeight: 32; visible: button.s.read_note.length > 0; kind: "neutral"; label: "เพิ่มเสียงไทยใน Windows"; onClicked: Backend.addThaiVoice() }
             Text {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap

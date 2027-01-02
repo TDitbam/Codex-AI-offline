@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 
 from codex_offline.core import worklog
-from codex_offline.core.workspace import ToolError, Workspace
+from codex_offline.core.workspace import Workspace
 
 
 def row(role, text="", ok=True, detail=""):
@@ -71,7 +71,7 @@ class Files(unittest.TestCase):
 - สถานะ: เสร็จ
 - โมเดล: qwen
 """)
-        self.assertEqual(worklog.recall(self.workspace, 9000)["log"].count("โมเดล"), 1)
+        self.assertEqual(worklog.newest(self.workspace), "ai-log/2027-01-02.md")
 
     def test_appends_and_keeps_line_ends(self):
         path = self.root / self.add("หนึ่ง")
@@ -80,32 +80,6 @@ class Files(unittest.TestCase):
         self.assertNotIn(b"\n", path.read_bytes().replace(b"\r\n", b""))
         self.assertEqual(self.read("ai-log/2027-01-02.md").count("\n## 14:05 | "), 2)
         self.assertEqual(worklog.append(self.workspace, [], "", "m", NOW), "")
-
-    def test_recall_takes_the_newest_that_fit(self):
-        for day in (1, 2, 3):
-            self.add("งานวันที่ %d" % day, "x" * 300, datetime(2027, 1, day, 9, 0))
-        log = worklog.recall(self.workspace, 1000)["log"]
-        self.assertNotIn("งานวันที่ 1", log)
-        self.assertLess(log.index("2027-01-02 09:00"), log.index("2027-01-03 09:00"))
-        self.assertEqual(worklog.newest(self.workspace), "ai-log/2027-01-03.md")
-
-    def test_memory(self):
-        self.assertEqual(worklog.recall(self.workspace, 1000), {"memory": "", "log": ""})
-        for text in ("ใช้แท็บ 4 ช่อง", "เจ้าของคือ a@example.com"):
-            self.workspace.apply(worklog.note(self.workspace, text, NOW))
-        self.assertEqual(worklog.recall(self.workspace, 1000)["memory"],
-                         "- 2027-01-02: ใช้แท็บ 4 ช่อง\n- 2027-01-02: เจ้าของคือ [อีเมล]")
-        with self.assertRaises(ToolError):
-            worklog.note(self.workspace, "ใช้แท็บ 4 ช่อง")
-        before = self.read(worklog.MEMORY)
-        worklog.create_memory(self.workspace)
-        self.assertEqual(self.read(worklog.MEMORY), before)
-
-    def test_searching_code_skips_the_log(self):
-        self.add("needle")
-        self.assertEqual(self.workspace.search_text("needle"), "No matches.")
-        self.assertIn("needle", self.workspace.search_text("needle", "ai-log"))
-
 
 if __name__ == "__main__":
     unittest.main()

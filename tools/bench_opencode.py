@@ -1,4 +1,4 @@
-"""The jobs of tools/bench.py, done by opencode with a model of Ollama on this PC.
+"""How well does opencode work with a model of Ollama on this PC? Small jobs in throw-away folders, checked afterwards.
 
     python tools/bench_opencode.py --exe path/to/opencode.exe [--model qwen3.5:4b] [--only bug,rename] [--limit 90]
 
@@ -16,8 +16,38 @@ import tempfile
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from bench import JOBS  # noqa: E402
+LONG = "\n\n".join("def rule_%d(value):\n    if value > %d:\n        return value - %d\n    return value" % (n, n, n) for n in range(1, 91)) + "\n"
+
+# name: (files, question, Python that fails when the job is not done)
+JOBS = {
+    "bug": ({"pages.py": "def page_count(items, size):\n    return items // size\n"},
+            "page_count ใน pages.py นับหน้าสุดท้ายที่ไม่เต็มไม่ครบ แก้ให้ถูก",
+            "from pages import page_count as p\nassert [p(0, 5), p(5, 5), p(6, 5), p(11, 5)] == [0, 1, 2, 3]"),
+    "nested": ({"cart.py": "class Cart:\n    def __init__(self):\n        self.items = []\n\n    def add(self, price, count):\n"
+                           "        for _ in range(count):\n            if price > 0:\n                self.items.append(price)\n\n"
+                           "    def total(self):\n        result = 0\n        for price in self.items:\n            if price > 100:\n"
+                           "                result += price\n            else:\n                result += price\n        return result\n"},
+               "ใน cart.py ให้ total ลดราคา 10% เฉพาะสินค้าที่ราคาเกิน 100 ต่อชิ้น",
+               "from cart import Cart\nc = Cart(); c.add(200, 2); c.add(100, 1)\nassert abs(c.total() - 460) < 1e-6"),
+    "thai": ({"hello.py": "def greet(name):\n    return 'สวัสดี ' + name\n\n\ndef bye(name):\n    return 'ลาก่อน ' + name\n"},
+             "แก้ hello.py ให้ greet ลงท้ายด้วย ' ครับ' แต่ bye เหมือนเดิม",
+             "from hello import greet, bye\nassert greet('เอ') == 'สวัสดี เอ ครับ' and bye('เอ') == 'ลาก่อน เอ'"),
+    "rename": ({"tax.py": "def calc(x):\n    return x * 0.07\n", "bill.py": "from tax import calc\n\n\ndef bill(x):\n    return x + calc(x)\n",
+                "report.py": "import tax\n\n\ndef line(x):\n    return 'VAT %.2f' % tax.calc(x)\n"},
+               "เปลี่ยนชื่อฟังก์ชัน calc ใน tax.py เป็น vat และแก้ทุกไฟล์ที่เรียกใช้",
+               "import tax, bill, report\nassert not hasattr(tax, 'calc') and bill.bill(100) == 107 and report.line(100) == 'VAT 7.00'"),
+    "create": ({"README.md": "# tools\n"},
+               "สร้างไฟล์ slug.py มีฟังก์ชัน slugify(text) แปลงเป็นตัวพิมพ์เล็ก ให้ทุกอย่างที่ไม่ใช่ a-z 0-9 กลายเป็น - ตัวเดียว และไม่มี - ที่หัวหรือท้าย",
+               "from slug import slugify as s\nassert s('  Hello,  World! ') == 'hello-world' and s('A--b_9') == 'a-b-9'"),
+    "json": ({"config.json": '{\n  "name": "demo",\n  "server": {\n    "port": 8000,\n    "debug": true\n  }\n}\n'},
+             "ใน config.json เปลี่ยน port เป็น 9000 ปิด debug และเพิ่ม host เป็น 127.0.0.1 ใน server",
+             "import json\nd = json.load(open('config.json', encoding='utf-8'))\n"
+             "assert d == {'name': 'demo', 'server': {'port': 9000, 'debug': False, 'host': '127.0.0.1'}}"),
+    "long": ({"rules.py": LONG},
+             "ใน rules.py ให้ rule_57 คืนค่า 0 เมื่อ value ติดลบ ฟังก์ชันอื่นห้ามเปลี่ยน",
+             "import rules\nassert rules.rule_57(-5) == 0 and rules.rule_57(60) == 3 and rules.rule_57(10) == 10\n"
+             "assert all(getattr(rules, 'rule_%d' % n)(-5) == -5 for n in range(1, 91) if n != 57)"),
+}
 
 # The start of a night: a project without tests must not be a reason to stop.
 JOBS = {**JOBS, "tests": (

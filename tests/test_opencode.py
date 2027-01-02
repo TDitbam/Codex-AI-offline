@@ -77,6 +77,9 @@ class Running(Base):
         self.assertNotIn("--session", seen["argv"])
         self.assertTrue(FakeServer.last.closed)
         self.assertEqual(FakeServer.last.num_ctx, opencode.MAX_CONTEXT)
+        mine = FakeServer(1, None)
+        opencode.run("go", self.root, "m", 8192, False, self.home, lambda *_event: None, self.cancel, "", 0, mine)
+        self.assertFalse(mine.closed)       # the caller goes on using it
         self.run_it(session="ses_1")
         self.assertIn("--session", json.loads((self.home / "state.json").read_text())["argv"])
 
@@ -139,7 +142,7 @@ class TakingBack(Base):
 
 class Download(unittest.TestCase):
     def test_only_the_program_is_kept(self):
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(opencode, "model_folder", return_value=Path(folder)):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(opencode, "program_folder", return_value=Path(folder)):
             self.assertIsNone(opencode.program())
 
             def fetch(entry, place, progress, cancel):
