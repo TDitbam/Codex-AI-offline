@@ -82,6 +82,12 @@ Rectangle {
                 color: id === side.s.session ? Theme.surfaceHover : over.hovered ? Theme.surfaceAlt : "transparent"
                 HoverHandler { id: over; onHoveredChanged: if (!hovered) chat.sure = false }
                 TapHandler { onTapped: Backend.openSession(chat.id) }
+                ContextMenu.menu: AppMenu {
+                    objectName: "chatMenu"
+                    AppMenuItem { text: "เปิดแชทนี้"; enabled: !side.s.busy; onTriggered: Backend.openSession(chat.id) }
+                    AppMenuItem { text: "คัดลอกชื่อแชท"; onTriggered: Backend.copy(chat.title) }
+                    AppMenuItem { text: "ลบถาวร"; danger: true; enabled: !side.s.busy || chat.id !== side.s.session; onTriggered: Backend.deleteSession(chat.id) }
+                }
                 Text {
                     x: 8
                     width: parent.width - 16 - (remove.visible ? remove.width : 0)
@@ -139,6 +145,13 @@ Rectangle {
                 color: path === side.s.file ? Theme.surfaceHover : hover.hovered ? Theme.surfaceAlt : "transparent"
                 HoverHandler { id: hover }
                 TapHandler { onTapped: file.folder ? Backend.toggleFolder(file.path) : side.openFile(file.path) }
+                ContextMenu.menu: AppMenu {
+                    objectName: "fileMenu"
+                    AppMenuItem { text: !file.folder ? "เปิดไฟล์" : file.open ? "พับโฟลเดอร์" : "กางโฟลเดอร์"; onTriggered: file.folder ? Backend.toggleFolder(file.path) : side.openFile(file.path) }
+                    AppMenuItem { text: "แสดงใน File Explorer"; onTriggered: Backend.showInExplorer(file.path) }
+                    AppMenuItem { text: "คัดลอกที่อยู่เต็ม"; onTriggered: Backend.copyPath(file.path) }
+                    AppMenuItem { text: "คัดลอกชื่อในโปรเจกต์"; onTriggered: Backend.copy(file.path) }
+                }
                 Text {
                     x: 6 + file.depth * 14
                     width: parent.width - x - 6

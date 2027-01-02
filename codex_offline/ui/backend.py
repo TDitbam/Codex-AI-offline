@@ -525,7 +525,7 @@ class Backend(QObject):
     def openPicture(self, path):
         """Show one of our pictures, or the folder for ""."""
         target = Path(path) if path else self.picture_folder()
-        if path and not (target.suffix == ".png" and target.is_file() and any(row["role"] == "picture" and row["detail"] == path for row in self._messages.rows)):
+        if path and not self._is_picture(path):
             return
         try:
             if not path:
@@ -533,6 +533,27 @@ class Backend(QObject):
             os.startfile(target)
         except OSError as error:
             self._update(status="เปิดภาพไม่ได้: %s" % error)
+
+    def _is_picture(self, path):
+        """Only files that this chat shows."""
+        return Path(path).suffix == ".png" and Path(path).is_file() and any(row["role"] == "picture" and row["detail"] == path for row in self._messages.rows)
+
+    @Slot(str)
+    def copyPicture(self, path):
+        if self._is_picture(path):
+            QGuiApplication.clipboard().setImage(QImage(path))
+
+    @Slot(str)
+    def showPicture(self, path):
+        if self._is_picture(path):
+            self._explore(Path(path))
+
+    def _explore(self, full):
+        """The folder in the File Explorer, with the file marked."""
+        try:
+            popen('explorer.exe /select,"%s"' % full)       # its own way of quoting, so no list
+        except OSError as error:
+            self._update(status="เปิด File Explorer ไม่ได้: %s" % error)
 
     def _on_opencode_changed(self, paths):
         self._show_undo()
@@ -668,6 +689,26 @@ class Backend(QObject):
         if self.workspace is not None and self._state["mode"] != "chat":
             add("", 0)
         self._files.set_rows(rows)
+
+    @Slot(str)
+    def showInExplorer(self, path):
+        full = self._inside(path)
+        if full is not None:
+            self._explore(full)
+
+    @Slot(str)
+    def copyPath(self, path):
+        full = self._inside(path)
+        if full is not None:
+            self.copy(str(full))
+
+    def _inside(self, path):
+        """A file or folder of the project that is there, or None."""
+        try:
+            full = self.workspace.resolve(path) if self.workspace is not None else None
+        except (ToolError, OSError):
+            return None
+        return full if full is not None and full.exists() else None
 
     @Slot(str)
     def toggleFolder(self, path):

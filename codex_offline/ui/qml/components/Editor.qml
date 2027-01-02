@@ -58,6 +58,7 @@ Rectangle {
             background: Rectangle { color: Theme.input }
             TextArea {
                 id: area
+                ContextMenu.menu: TextMenu { target: area }
                 objectName: "editorArea"
                 textFormat: TextEdit.PlainText
                 wrapMode: TextEdit.NoWrap

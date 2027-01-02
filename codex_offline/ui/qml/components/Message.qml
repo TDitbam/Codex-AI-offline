@@ -12,6 +12,8 @@ Item {
     required property string detail
     property bool expanded: false
     height: loader.height
+    // Beside the text; the text itself has its own menu for what is selected.
+    ContextMenu.menu: TextMenu { whole: row.detail && row.expanded ? row.text + "\n" + row.detail : row.text }
 
     Loader {
         id: loader
@@ -32,6 +34,7 @@ Item {
                 color: Theme.accentHover
                 TextEdit {
                     id: body
+                    ContextMenu.menu: TextMenu { target: body; whole: row.text }
                     x: 14; y: 10
                     width: Math.min(implicitWidth, row.width * 0.8 - 28)
                     text: row.text
@@ -81,6 +84,8 @@ Item {
                     Component {
                         id: textPiece
                         TextEdit {
+                            id: words
+                            ContextMenu.menu: TextMenu { target: words; whole: row.text }
                             text: piece.segment.body
                             textFormat: TextEdit.MarkdownText
                             onLinkActivated: function(link) { Backend.openLink(link) }
@@ -114,6 +119,12 @@ Item {
                 width: Math.min(row.width, 480)
                 height: status === Image.Ready ? width * implicitHeight / Math.max(implicitWidth, 1) : 120
                 TapHandler { onTapped: Backend.openPicture(row.detail) }
+                ContextMenu.menu: AppMenu {
+                    AppMenuItem { text: "เปิดภาพ"; onTriggered: Backend.openPicture(row.detail) }
+                    AppMenuItem { text: "คัดลอกภาพ"; onTriggered: Backend.copyPicture(row.detail) }
+                    AppMenuItem { text: "แสดงใน File Explorer"; onTriggered: Backend.showPicture(row.detail) }
+                    AppMenuItem { text: "คัดลอกคำสั่งที่ใช้วาด"; onTriggered: Backend.copy(row.text) }
+                }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 Accessible.name: row.text
             }
@@ -154,6 +165,7 @@ Item {
                     height: Math.min(detailText.implicitHeight + 4, 320)
                     TextArea {
                         id: detailText
+                        ContextMenu.menu: TextMenu { target: detailText; whole: row.detail }
                         padding: 0
                         text: row.expanded ? row.detail : ""
                         textFormat: TextEdit.PlainText

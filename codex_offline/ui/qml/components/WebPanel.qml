@@ -36,6 +36,7 @@ AppButton {
             Note { text: button.s.web_key ? "ใส่คีย์แล้ว คำค้นจะไปที่ ollama.com ด้วย" : "ค้นทั้งเว็บได้แม่นขึ้น ใช้บัญชี Ollama ฟรี สร้างคีย์แล้ววางที่นี่ คีย์เก็บแบบเข้ารหัสในเครื่องนี้" }
             TextField {
                 id: key
+                ContextMenu.menu: TextMenu { target: key; secret: true }
                 objectName: "webKey"
                 visible: !button.s.web_key
                 Layout.fillWidth: true

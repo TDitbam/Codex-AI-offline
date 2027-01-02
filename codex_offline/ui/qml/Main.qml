@@ -199,6 +199,7 @@ ApplicationWindow {
                     background: Rectangle { color: Theme.input; radius: 10; border.color: input.activeFocus ? Theme.accent : Theme.border }
                     TextArea {
                         id: input
+                        ContextMenu.menu: TextMenu { target: input; pasteFirst: Backend.pasteImage }
                         objectName: "questionInput"
                         padding: 12
                         focus: true

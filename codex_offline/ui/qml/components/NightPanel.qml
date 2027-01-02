@@ -26,6 +26,8 @@ Rectangle {
 
     component Note: Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: Theme.smallSize; textFormat: Text.PlainText }
     component Field: TextField {
+        id: field
+        ContextMenu.menu: TextMenu { target: field }
         Layout.fillWidth: true
         implicitHeight: Theme.controlHeight
         placeholderTextColor: "#6B7482"
@@ -51,6 +53,7 @@ Rectangle {
                 background: Rectangle { color: Theme.input; radius: 10; border.color: goal.activeFocus ? Theme.accent : Theme.border }
                 TextArea {
                     id: goal
+                    ContextMenu.menu: TextMenu { target: goal }
                     objectName: "goalText"
                     enabled: panel.idle && !!panel.s.workspace
                     padding: 12

@@ -86,6 +86,7 @@ Popup {
                     spacing: 8
                     TextField {
                         id: address
+                        ContextMenu.menu: TextMenu { target: address }
                         objectName: "ollamaAddress"
                         Layout.fillWidth: true
                         implicitHeight: Theme.controlHeight

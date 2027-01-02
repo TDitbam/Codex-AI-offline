@@ -38,6 +38,7 @@ Rectangle {
         ScrollBar.vertical.policy: ScrollBar.AlwaysOff
         TextEdit {
             id: edit
+            ContextMenu.menu: TextMenu { target: edit; whole: block.code }
             x: 12
             text: block.code
             textFormat: TextEdit.PlainText

@@ -433,6 +433,21 @@ class Window(unittest.TestCase):
         finally:
             self.backend.setLog(True)
 
+    def test_right_mouse_button(self):
+        from PySide6.QtGui import QGuiApplication
+        clipboard = QGuiApplication.clipboard()
+        self.backend.copyPath("a.py")
+        self.assertEqual(Path(clipboard.text()), self.project / "a.py")
+        with mock.patch("codex_offline.ui.backend.popen") as started:
+            self.backend.showInExplorer("src")
+            self.assertIn('/select,"%s"' % (self.project / "src"), started.call_args.args[0])
+            started.reset_mock()
+            for bad in ("../data/settings.json", "missing.py", "C:/Windows/notepad.exe"):
+                self.backend.showInExplorer(bad)
+            self.backend.showPicture(str(self.project / "a.py"))
+            started.assert_not_called()
+        self.assertEqual(Path(clipboard.text()), self.project / "a.py")
+
     def test_folders_open_and_close(self):
         (self.project / "src" / "b.py").write_text("")
         self.backend.toggleFolder("src")
