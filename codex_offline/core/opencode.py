@@ -83,7 +83,8 @@ def download(show, cancel):
 
 def config(model, url, num_ctx, think, home="", mcp=None, free=False, look_only=False):
     # No protection: nobody is there to answer, others confuse small models, and ending programs by name ended this app too; for that there is a tool.
-    always = [("*", "*", "allow"), ("question", "*", "deny"), ("opencode_*", "*", "deny"), ("execute", "*", "deny")]
+    # Its own web search asks the user first, so alone it is always cancelled; ours takes its place.
+    always = [("*", "*", "allow"), ("question", "*", "deny"), ("websearch", "*", "deny"), ("opencode_*", "*", "deny"), ("execute", "*", "deny")]
     always += [("shell", name + end, "deny") for name in ENDING for end in ("", " *", ".exe *")]
     rules = [("*", "*", "allow"), ("external_directory", "*", "deny"), ("webfetch", "*", "deny"), ("websearch", "*", "deny"), ("question", "*", "deny"),
              ("opencode_*", "*", "deny"), ("execute", "*", "deny"), ("edit", ".git/*", "deny"), ("edit", "*/.git/*", "deny")]
