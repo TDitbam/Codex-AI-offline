@@ -320,6 +320,27 @@ class Window(unittest.TestCase):
             for path in self.project.glob("made*.py"):
                 path.unlink()
 
+    def test_helper_model(self):
+        self.mode("night")
+        self.assertEqual(self.backend.state["helper"], "")      # the usual one is not on this PC
+        models = self.backend._models
+        big = {**next(model for model in models if model["name"] == "coder:1b"), "name": "gemma4:12b"}
+        try:
+            self.backend._models = models + [big]
+            self.backend._show_model()
+            self.assertEqual((self.backend.state["model"], self.backend.state["helper"]), ("coder:1b", "gemma4:12b"))
+            self.assertEqual(self.backend._worker_for_the_night().helper, "gemma4:12b")
+            self.item("helperBox").picked.emit("")
+            self.assertEqual((self.backend.state["helper"], self.store.settings["helper"]), ("", "off"))
+            self.item("helperBox").picked.emit("gemma4:12b")
+            self.assertEqual(self.backend.state["helper"], "gemma4:12b")
+            self.mode("code")
+            self.assertEqual(self.backend.state["helper"], "")
+        finally:
+            self.store.set("helper", "")
+            self.backend._models = models
+            self.backend._show_model()
+
     def test_opencode_is_asked_for_first(self):
         with mock.patch.object(opencode, "program", return_value=None):
             self.backend.refreshOpencode()

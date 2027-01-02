@@ -8,7 +8,7 @@ from unittest import mock
 
 from codex_offline.core import night, opencode
 from codex_offline.core.copies import Copy
-from codex_offline.core.ollama import CancelToken
+from codex_offline.core.ollama import CancelToken, OllamaError
 from codex_offline.core.workspace import Workspace
 
 TEST = "import unittest, app\n\n\nclass T(unittest.TestCase):\n    def test_one(self):\n        self.assertEqual(app.one(), 1)\n"
@@ -25,10 +25,10 @@ class Base(unittest.TestCase):
         self.root.mkdir()
         (self.root / "app.py").write_bytes(APP.encode())
         (self.root / "test_app.py").write_bytes(TEST.encode())
-        self.cancel, self.events, self.asked, self.steps, self.said, self.waited = CancelToken(), [], [], [], [], []
+        self.cancel, self.events, self.asked, self.steps, self.said, self.waited, self.models, self.judges = CancelToken(), [], [], [], [], [], [], []
         self.plan, self.copy, self.opened = night.Plan(self.home, self.root), Copy(self.home, self.root), 0
         for where, name, value in ((opencode, "run", self.opencode), (Workspace, "run_command", lambda _self, *all: self.command(*all)), (night.Night, "_ollama", lambda _self, cancel: None),
-                                   (night.Night, "_say", lambda _self, messages, length, cancel: self.say(messages)),
+                                   (night.Night, "_say", lambda _self, messages, length, cancel: (self.judges.append(_self.model), self.say(messages))[1]),
                                    (night, "suggest_test", lambda w: COMMAND if (w.root / "test_app.py").is_file() else ""),
                                    (night, "suggest_start", lambda w: START if (w.root / "app.py").is_file() else ""),
                                    (night.Night, "_wait", lambda _self, seconds, cancel: (self.waited.append(seconds), cancel.check()))):
@@ -47,6 +47,7 @@ class Base(unittest.TestCase):
     def opencode(self, text, root, model, num_ctx, think, home, emit, cancel, session="", limit=0, server=None, web=None, free=False):
         """Each entry of ``steps`` is a function; its text is the answer."""
         self.asked.append(text)
+        self.models.append(model)
         answer = self.steps.pop(0)() if self.steps else "เสร็จ"
         return answer if isinstance(answer, tuple) else ("ses", answer or "เสร็จ", "")
 
@@ -60,13 +61,13 @@ class Base(unittest.TestCase):
         self.reviews = []
         return night.Night(mock.Mock(), Workspace(self.root), lambda kind, value=None: self.events.append((kind, value)), "m", 16384, None, self.plan, self.copy, self.home)
 
-    def go(self, *steps, jobs=(), said=(), go_on=False):
+    def go(self, *steps, jobs=(), said=(), go_on=False, helper=""):
         self.steps, self.said = list(steps), list(said)
         if jobs:
             self.plan.start("เป้าหมาย", [(job, "") for job in jobs])
         self.plan.approve()
         self.night = self.worker()
-        self.night.go_on = go_on
+        self.night.go_on, self.night.helper = go_on, helper
         self.night.run(self.cancel)
 
     def states(self):
@@ -188,6 +189,67 @@ class Steps(Base):
         self.assertEqual((self.states(), self.app()), ([night.DONE], APP))
 
 
+class Helper(Base):
+    BAD = APP.replace("return 1", "return 7")
+
+    def test_takes_over_after_three_times_and_goes_back(self):
+        bad, seen = self.write("app.py", self.BAD), []
+
+        def rescue():
+            seen.append(self.app())
+            return self.write("app.py", TWO)()
+        self.go(bad, bad, bad, rescue, self.write("three.py", "x = 3\n"), jobs=["เพิ่ม two", "เพิ่ม three"], helper="big")
+        self.assertEqual(self.models, ["m"] * 3 + ["big", "m"])
+        self.assertEqual(self.judges, ["big", "m"])        # it does both jobs of that step
+        self.assertEqual(seen, [APP])                       # from the good state, not in the mess
+        self.assertEqual((self.states(), self.app()), ([night.DONE] * 2, TWO))
+        self.assertIn("กลับไปใช้ m", self.notices())
+
+    def test_reviewer_counts_too_and_sees_what_was_done(self):
+        def work():
+            self.night.emit("tool", {"text": "x", "ok": True, "detail": ""})
+            return self.write("app.py", TWO, "ทดสอบครบแล้ว")()
+        self.go(work, *[self.write("more.py", "y = %d\n" % n) for n in range(3)], jobs=["ก"], said=["มั่ว\nNO"] * 3, helper="big")
+        self.assertEqual(self.models, ["m"] * 3 + ["big"])
+        self.assertIn("ทดสอบครบแล้ว", self.reviews[0])
+        self.assertEqual(self.states(), [night.DONE])
+
+    def test_words_without_work(self):
+        self.go(lambda: "ทำแล้ว", lambda: "ALREADY: app.py", lambda: "ไม่มีจริง\nNO", self.write("app.py", TWO), jobs=["เพิ่ม two"], helper="big")
+        self.assertIn("often makes things up", self.asked[2])
+        self.assertEqual((self.models, self.states()), (["m"] * 4, [night.DONE]))
+
+    def test_the_same_failing_command(self):
+        def run(text, root, model, num_ctx, think, home, emit, cancel, session="", limit=0, server=None, web=None, free=False):
+            self.models.append(model)
+            if model == "big":
+                (self.root / "app.py").write_text(TWO)
+                return "ses", "เสร็จ", ""
+            for _again in range(50):
+                emit("tool", {"text": "run_command  del x", "ok": False, "detail": "Permission denied"})
+                cancel.check()
+            return "ses", "เสร็จ", ""
+        with mock.patch.object(opencode, "run", run):
+            self.go(jobs=["ก"], helper="big")
+        self.assertEqual((self.models, self.states()), (["m", "big"], [night.DONE]))
+        self.assertEqual(sum(kind == "tool" and "del x" in value["text"] for kind, value in self.events), night.STRIKES)
+
+    def test_helper_that_fails_or_does_not_run(self):
+        bad = self.write("app.py", self.BAD)
+        self.go(*[bad] * 20, jobs=["ก"], helper="big")
+        self.assertEqual((self.states(), self.app()), ([night.FAILED], APP))
+
+        def down():
+            raise OllamaError("out of memory")
+        self.go(*[bad, bad, bad, down] * 2, self.write("app.py", TWO), jobs=["ข"], helper="big")
+        self.assertEqual((self.night.helper, self.states(), self.app()), ("", [night.DONE], TWO))
+
+    def test_without_helper_nothing_changes(self):
+        bad = self.write("app.py", self.BAD)
+        self.go(*[bad] * 20, jobs=["ก"])
+        self.assertEqual(set(self.models), {"m"})
+
+
 class ThinkingOn(Base):
     def think(self, *steps):
         return lambda: "\n".join("STEP: %s | CHECK: ได้ผล" % step for step in steps)
@@ -229,6 +291,20 @@ class ThinkingOn(Base):
         self.assertTrue(self.plan.add("อีกข้อ"))
         again = night.Plan(self.home, self.root)
         self.assertEqual((len(again.steps), again.known()[0]), (night.MAX_STEPS, ("งานที่ 0", night.DONE)))
+
+    def test_critic_drops_and_orders(self):
+        self.assertEqual(night.chosen("KEEP 3\n- **DROP 1**: ซ้ำ\nKEEP 9\nblah", 4), ([3, 2, 4], ["1. ซ้ำ"]))
+        self.assertEqual(night.chosen("ไม่เข้าใจ", 2), ([1, 2], []))
+        self.go(self.write("app.py", TWO), self.think("เพิ่มประวัติการคำนวณ", "เปลี่ยนสีพื้นหลัง"), self.stop_after(self.write("three.py", "x = 3\n")),
+                jobs=["เพิ่ม two"], said=["YES", "DROP 1: ไม่จำเป็น\nKEEP 2"], go_on=True)
+        self.assertEqual([step["text"] for step in self.plan.shown()], ["เพิ่ม two", "เปลี่ยนสีพื้นหลัง"])
+
+    def test_helper_thinks_after_three_empty_rounds(self):
+        same = self.think("เพิ่ม two เข้าไป")
+        self.go(self.write("app.py", TWO), same, same, same, self.think("บันทึกประวัติลงไฟล์"), self.stop_after(self.write("three.py", "x = 3\n")),
+                jobs=["เพิ่ม two เข้าไป"], go_on=True, helper="big")
+        self.assertEqual(self.models, ["m"] * 4 + ["big", "m"])
+        self.assertEqual(self.states(), [night.DONE] * 2)
 
     def test_likeness(self):
         self.assertFalse(night.is_new("เพิ่มปุ่มล้างหน้าจอ ใน app.py", ["เพิ่มปุ่มล้างหน้าจอใน app.py"]))

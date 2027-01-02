@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codex_offline import __version__  # noqa: E402
-from codex_offline.core import web  # noqa: E402
+from codex_offline.core import chat, tools as lent, web  # noqa: E402
 from codex_offline.core.store import DEFAULTS  # noqa: E402
 from codex_offline.core.voice import PHRASES, SYSTEMS  # noqa: E402
 
@@ -36,10 +36,11 @@ def build(text):
     head, mark, _old = text.partition(MARK)
     if not mark:
         raise SystemExit("marker not found in %s" % DOC)
-    tools = [tool["function"] for tool in (web.SEARCH_TOOL, web.PAGE_TOOL)]
+    tools = [tool["function"] for tool in (web.SEARCH_TOOL, web.PAGE_TOOL, chat.IMAGE_TOOL, lent.DELETE_TOOL)]
+    where = {"create_image": "แชทปกติ", "delete_files": "เขียนโค้ด"}
     parts = [
-        ("ก. เครื่องมือของ AI ในแชทปกติ", table(("ชื่อ", "พารามิเตอร์", "คำอธิบายที่โมเดลเห็น"), [
-            ("`%s`" % tool["name"], ", ".join(tool["parameters"]["properties"]), tool["description"]) for tool in tools])),
+        ("ก. เครื่องมือที่โปรแกรมให้ AI", table(("ชื่อ", "โหมด", "พารามิเตอร์", "คำอธิบายที่โมเดลเห็น"), [
+            ("`%s`" % tool["name"], where.get(tool["name"], "ทุกโหมด เมื่อเปิดค้นเว็บ"), ", ".join(tool["parameters"]["properties"]), tool["description"]) for tool in tools])),
         ("ข. ค่าเริ่มต้นใน settings.json", table(("คีย์", "ค่า"), [("`%s`" % key, "`%s`" % json.dumps(value)) for key, value in DEFAULTS.items()])),
         ("ค. ประโยคของ System TTS", table(("ระบบ", "คีย์", "ประโยค"), [
             (SYSTEMS[key.split("_")[0]], "`%s`" % key, phrase) for key, phrase in PHRASES.items()])),

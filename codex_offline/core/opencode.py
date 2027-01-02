@@ -106,7 +106,7 @@ class Server:
             port = probe.getsockname()[1]
         self.url = "http://127.0.0.1:%d" % port
         try:
-            self.process = popen([name, "serve"], {"OLLAMA_HOST": "127.0.0.1:%d" % port, "OLLAMA_CONTEXT_LENGTH": str(num_ctx), "OLLAMA_NUM_PARALLEL": "1",
+            self.process = popen([name, "serve"], {"OLLAMA_HOST": "127.0.0.1:%d" % port, "OLLAMA_CONTEXT_LENGTH": str(num_ctx), "OLLAMA_NUM_PARALLEL": "1", "OLLAMA_MAX_LOADED_MODELS": "1",
                                                    "OLLAMA_KEEP_ALIVE": "30m"}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **NO_WINDOW)
         except OSError as error:
             raise Unready("เปิด Ollama ให้ opencode ไม่ได้: %s" % error) from error

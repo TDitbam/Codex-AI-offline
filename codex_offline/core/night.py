@@ -4,6 +4,10 @@ Nothing runs without a goal and a list the owner agreed to. Every step is judged
 starts the program and runs the tests. What is not good enough is taken back completely, also after a
 power cut and without Git, see copies.py. When the list is done, the AI thinks of the
 next steps itself and goes on until the owner stops it (``go_on``); without that it stops there.
+
+One small, fast model plays two people who do not see each other's thoughts: one writes the code, the other
+looks for what the first one made up. After STRIKES times that something is wrong, the larger ``helper``
+does the step alone from the start; then the two go on.
 """
 import difflib
 import hashlib
@@ -11,11 +15,12 @@ import logging
 import re
 import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime
 
 from . import git, opencode
 from .check import new_problems
-from .ollama import Cancelled, OllamaClient, OllamaError
+from .ollama import CancelToken, Cancelled, OllamaClient, OllamaError
 from .project import rules_file, suggest_start, suggest_test
 from .store import _read, _write
 from .workspace import ToolError, decode
@@ -30,6 +35,7 @@ MAX_REPAIRS = 3         # times a step is sent back because something is broken
 MAX_STEPS, MAX_TEXT, MAX_DIFF = 40, 4000, 14000
 MAX_OWN = 5             # steps the AI may think of at once
 MAX_PAST = 300          # finished steps that are remembered, so that it does not think of them again
+STRIKES = 3             # times that something is wrong before the helper takes over
 MAX_BARREN = 10         # times in a row that its own steps brought nothing: twice through LOOK_FOR
 LONGEST_GO = 1800       # seconds for one go of opencode
 TEST_TIMEOUT = 600
@@ -124,7 +130,7 @@ CORRECT = """A reviewer compared your work with the step and says:
 </review>
 
 Correct it in the files now. Then answer in Thai with one or two short sentences."""
-JUDGE = """You check the work of another AI. This was the step:
+JUDGE = """You check the work of another AI, which is fast but often makes things up. Look for what is wrong first; do not believe its words. This was the step:
 <step>
 {step}
 </step>
@@ -137,10 +143,43 @@ What the app knows for certain:
 {diff}
 </change>
 
+What it did, in order ("failed": the command or tool did not work):
+<did>
+{did}
+</did>
+What it says about its work:
+<claim>
+{claim}
+</claim>
+
+Is something made up? It claims what neither the change nor what it did shows, it uses files, functions or packages that do not exist, or it only pretends a result. Then write what, and the answer is NO.
 Compare the change with the step, requirement by requirement: is each one really in the code, and would the example of the check come out right? Did something that worked before disappear? Write what is missing or wrong in Thai, one to four short sentences. Style does not matter.
 Then the last line is exactly one word:
 YES if the step is done and nothing got worse
 NO if something is missing or wrong"""
+
+VERIFY = """Another AI, which often makes things up, says that this is already completely in the code of this project:
+<step>
+{step}
+</step>
+It says: {claim}
+
+Read the code and find out whether that is true. Do not change any file. Write in Thai, in one to three short sentences, where it is or what is missing. Then the last line is exactly one word:
+YES if all of it is there
+NO if something is missing"""
+CRITIC = """Another AI, which often makes things up, proposes these next steps for a project. The owner wants:
+<goal>
+{goal}
+</goal>
+Steps so far:
+{past}
+
+Proposed:
+{steps}
+
+Be strict. A step is good when the person who uses the program gets something from it, it fits what the owner wants, it is not in the steps so far, and it is small enough for one go. Write one line for every proposed step, the most useful one first, in exactly one of these forms:
+KEEP 2
+DROP 1: why, in Thai, a few words"""
 
 
 class Broken(Exception):
@@ -149,6 +188,10 @@ class Broken(Exception):
 
 class Stumbled(Exception):
     """opencode crashed or hung; the text says how."""
+
+
+class Stuck(Stumbled):
+    """The small model went wrong too often with this step."""
 
 
 class Plan:
@@ -262,6 +305,19 @@ def is_new(text, known):
     return all(difflib.SequenceMatcher(None, short, "".join(old.lower().split())[:300], autojunk=False).ratio() < 0.8 for old in known)
 
 
+def chosen(text, count):
+    """([numbers to keep, best first], [what was dropped and why]) of the critic. What it did not mention stays."""
+    keep, drop = [], {}
+    for word, number, why in re.findall(r"(?im)^[^\w\n]*(KEEP|DROP)\W*?(\d+)[ \t*.:|-]*(.*)$", text):
+        number = int(number)
+        if 1 <= number <= count and number not in keep and number not in drop:
+            if word.upper() == "KEEP":
+                keep.append(number)
+            else:
+                drop[number] = why.strip()[:200]
+    return keep + [number for number in range(1, count + 1) if number not in keep and number not in drop], ["%d. %s" % item for item in drop.items()]
+
+
 def verdict(text):
     """(is it good, reason). Anything unclear is not."""
     lines = [line.strip(" *#`.:-") for line in text.strip().splitlines() if line.strip(" *#`.:-")]
@@ -337,14 +393,19 @@ def scratch(workspace, there, wanted=""):
 class Night:
     """``plan_it`` and ``run`` work on one thread; ``finish`` may be called from any other."""
 
-    def __init__(self, client, workspace, emit, model, num_ctx, think, plan, copy, home, test_command="", start_command="", web=None, free=False, go_on=False):
+    def __init__(self, client, workspace, emit, model, num_ctx, think, plan, copy, home, test_command="", start_command="", web=None, free=False, go_on=False, helper="", helper_think=None):
         """``think`` is None for a model that cannot think. ``web``: a web.Web when opencode may search the internet.
         ``free``: opencode works without rules.
         ``go_on``: when the list is done, think of the next steps; may be changed while it works.
+        ``helper``: a larger model for what this one cannot do, "" for none; ``helper_think`` is its ``think``.
         """
         self.client, self.workspace, self.emit, self.model, self.num_ctx, self.think = client, workspace, emit, model, min(num_ctx, opencode.MAX_CONTEXT), think
         self.plan, self.copy, self.home = plan, copy, home
         self.web, self.free, self.go_on = web, free, go_on
+        self.helper, self.helper_think = helper if helper != model else "", helper_think
+        self._helping, self._helper_trouble = False, 0
+        self._strikes, self._strike_step, self._nothing = 0, "", 0     # _nothing: rounds of thinking without a new step
+        self._did = []          # what opencode did in the running step
         self._kept = 0          # steps of this run that changed something and stayed
         self._test_given, self._start_given = test_command.strip(), start_command.strip()
         self.test_command, self.start_command = self._test_given, self._start_given
@@ -377,10 +438,25 @@ class Night:
     def _opencode(self, text, cancel, session=""):
         """One go of opencode; what it changed belongs to the running step, also after Stop or a crash."""
         server, before = self._ollama(cancel), self.workspace.snapshot(cancel)
+        inner, failed, circling = CancelToken(), {}, []
+        cancel.on_cancel(inner.set)
+
+        def emit(kind, value=None):
+            self.emit(kind, value)
+            if kind == "tool":
+                self._did.append("%s%s" % (value["text"][:160].replace("\n", " "), "" if value["ok"] else "  (failed)"))
+                failed[value["text"]] = failed.get(value["text"], 0) + (not value["ok"])
+                if self.helper and not self._helping and failed[value["text"]] >= STRIKES:       # the same mistake again and again
+                    circling.append(value["text"])
+                    inner.set()
         try:
-            session, answer, problem = opencode.run(text, self.workspace.root, self.model, self.num_ctx, bool(self.think), self.home, self.emit, cancel,
+            session, answer, problem = opencode.run(text, self.workspace.root, self.model, self.num_ctx, bool(self.think), self.home, emit, inner,
                                                     session, LONGEST_GO, server, web=self.web, free=self.free)
+        except Cancelled:
+            cancel.check()
+            raise Stuck("ทำคำสั่งเดิมพลาดซ้ำ %d ครั้ง: %s" % (STRIKES, circling[0][:150] if circling else "")) from None
         finally:
+            cancel.forget(inner.set)
             if self._there is not None:
                 self._sweep()
             paths, lost = self.workspace.adopt(before)
@@ -391,6 +467,32 @@ class Night:
         if problem:
             raise Stumbled(problem)
         return session, answer
+
+    @contextmanager
+    def _helped(self, why):
+        """The helper does everything inside; then the small model goes on."""
+        small = self.model, self.think
+        self.emit("notice", "%s ให้ %s รับช่วงต่อ: %s" % (self.model, self.helper, self._line(why)))
+        self.model, self.think, self._helping = self.helper, self.helper_think, True
+        try:
+            yield
+        except OllamaError:
+            self._helper_trouble += 1
+            if self._helper_trouble >= 2:       # it may not fit on this PC: never wait for it the whole night
+                self.emit("notice", "%s ใช้ไม่ได้บนเครื่องนี้ตอนนี้ จะทำต่อด้วย %s ตัวเดียว" % (self.helper, small[0]))
+                self.helper = ""
+            raise
+        finally:
+            (self.model, self.think), self._helping = small, False
+        self.emit("notice", "กลับไปใช้ %s ต่อ" % self.model)
+
+    def _strike(self, why):
+        """Something is wrong with the work of the small model."""
+        if self.helper and not self._helping:
+            self._strikes += 1
+            self.emit("notice", "ผิดปกติครั้งที่ %d จาก %d: %s" % (self._strikes, STRIKES, self._line(why)))
+            if self._strikes >= STRIKES:
+                raise Stuck(why)
 
     def _sweep(self):
         """Small models forget to clean up. Everything here was made by the running step and comes back with it."""
@@ -519,17 +621,31 @@ class Night:
         self.emit("round", "คิดงานต่อเอง รอบที่ %d" % number)
         self.emit("doing", "AI กำลังคิดว่าจะทำอะไรต่อ...")
         past = "\n".join("- [%s] %s" % ("done" if state == DONE else "could not be done", text[:120]) for text, state in known[-40:])
+        if self.helper and self._nothing >= STRIKES and not self._helping:
+            self._nothing = 0
+            self.plan.rounds -= 1       # the same look again
+            with self._helped("คิดงานต่อ %d รอบแล้วไม่ได้เรื่องใหม่" % STRIKES):
+                return self._think_on(cancel)
         try:
             steps = self._steps_for(MORE.format(goal=self.plan.goal or NO_GOAL, past=past or "(none)", facts=self._facts(self._green, self._runs), focus=LOOK_FOR[(number - 1) % len(LOOK_FOR)],
                                                 count=MAX_OWN, installed=FREE if self.free else INSTALLED), cancel)
         except Stumbled as error:
+            self._nothing += 1
             self.emit("round_end", "คิดงานต่อไม่สำเร็จ: %s" % error)
             return 0
-        texts, added = [text for text, _state in known], []
+        texts, fresh = [text for text, _state in known], []
         for text, check in steps[:MAX_OWN]:
-            if is_new(text, texts) and self.plan.add(text, check, own=True):
+            if is_new(text, texts):
                 texts.append(text)
-                added.append(text)
+                fresh.append((text, check))
+        if fresh:
+            self.emit("doing", "AI อีกคนกำลังค้านว่างานไหนไม่ควรทำ...")
+            numbers, dropped = chosen(self._say([{"role": "user", "content": CRITIC.format(
+                goal=self.plan.goal or NO_GOAL, past=past or "(none)", steps="\n".join("%d. %s (check: %s)" % (n, text, check) for n, (text, check) in enumerate(fresh, 1)))}], 600, cancel), len(fresh))
+            self.emit("tool", {"text": "คนค้าน  ให้ทำ %d ข้อ ตัดออก %d ข้อ" % (len(numbers), len(dropped)), "ok": True, "detail": "\n".join(dropped)})
+            fresh = [fresh[number - 1] for number in numbers]
+        added = [text for text, check in fresh if self.plan.add(text, check, own=True)]
+        self._nothing = 0 if added else self._nothing + 1
         self.emit("steps")
         self.emit("round_end", "AI คิดงานต่อ %d ข้อ:\n%s" % (len(added), "\n".join("- " + text for text in added)) if added else "รอบนี้ AI คิดได้แต่เรื่องที่ทำไปแล้ว จะลองมองเรื่องอื่น")
         return len(added)
@@ -551,14 +667,25 @@ class Night:
         return "\n".join("- [%s] %s" % ("NOW" if step["id"] == now else {DONE: "done", FAILED: "could not be done"}.get(step["state"], "later"), step["text"][:200])
                          for step in self.plan.shown())
 
-    def _judge(self, step, green, runs, cancel):
+    def _judge(self, step, green, runs, said, cancel):
         self.emit("doing", "AI กำลังตรวจทาน...")
         diff = self.workspace.current_diff()
         good, reason = verdict(self._say([{"role": "user", "content": JUDGE.format(
             step=step["text"], check=step["check"] or "the step is done", facts=self._facts(green, runs),
+            did="\n".join(self._did[-25:]) or "(nothing)", claim=said[:1500] or "(nothing)",
             diff=diff if len(diff) <= MAX_DIFF else diff[:MAX_DIFF] + "\n... (cut here)")}], 700, cancel))
         self.emit("tool", {"text": "ตรวจทาน  " + ("ผ่าน" if good else "ยังไม่ครบ"), "ok": good, "detail": reason})
         return good, reason
+
+    def _really_there(self, step, said, cancel):
+        """(is it true that nothing has to be done, reason). Without a helper the word of the AI counts, as nobody could do it better."""
+        if not self.helper:
+            return True, ""
+        self.emit("doing", "AI อีกคนกำลังตรวจว่ามีอยู่แล้วจริงไหม...")
+        _session, answer = self._opencode(VERIFY.format(step=step["text"], claim=said[:800]), cancel)
+        true, reason = verdict(answer)
+        self.emit("tool", {"text": "ตรวจว่ามีอยู่แล้ว  " + ("จริง" if true else "ไม่จริง"), "ok": true, "detail": reason})
+        return true, reason
 
     def _improve(self, step, cancel):
         """(done?, text for the owner)"""
@@ -567,6 +694,8 @@ class Night:
         if first:       # the state before the step must not count as an excuse
             self._green, self._runs = None if self._green is None else True, None if self._runs is None else RUNS
         facts = "What the app knows now:\n" + self._trouble if first and self._trouble else ""
+        if step["tries"] and step["note"]:
+            facts += "Somebody tried this step before and it was taken back: %s\nDo it in another way.\n" % step["note"][:400]
         session, said = self._opencode(DO.format(goal=self.plan.goal or step["text"], steps=self._list(step["id"]), step=step["text"], check=step["check"] or "the step is done", facts=facts, installed=FREE if self.free else INSTALLED,
                                                  rules="\n- Follow the owner's rules in %s." % rules if rules else ""), cancel)
         if not self.workspace.current_diff():
@@ -576,18 +705,27 @@ class Night:
             wrong, green, runs = self._wrong(cancel)
             if not wrong:
                 if not self.workspace.current_diff():
+                    true, reason = self._really_there(step, said, cancel) if "ALREADY" in said.upper() and not first else (True, "")
+                    if self.helper and not self._helping and not first and not (true and "ALREADY" in said.upper()):
+                        self._strike(reason or "บอกว่าทำแล้ว แต่ไม่ได้แก้ไฟล์")
+                        session, said = self._opencode(REPAIR.format(problems="Nothing was changed, but the step is not in the code. " + reason), cancel, session)
+                        continue
+                    if not true:
+                        return False, self._line(reason) or "บอกว่ามีแล้ว แต่ไม่มีจริง"
                     return "ALREADY" in said.upper() or first, "มีอยู่แล้ว: " + self._line(said.split(":", 1)[-1]) if "ALREADY" in said.upper() else self._line(said) or "ไม่ได้ลงมือทำ"
-                good, reason = self._judge(step, green, runs, cancel)
+                good, reason = self._judge(step, green, runs, said, cancel)
                 if good:
                     self._green, self._runs = green, runs
                     return True, self._line(said)
-                if reviewed:
+                self._strike("ตรวจทานไม่ผ่าน: " + reason)
+                if reviewed and (self._helping or not self.helper):
                     return False, "ตรวจทานไม่ผ่าน: " + self._line(reason)
                 reviewed, text = True, CORRECT.format(reason=reason)
                 self.emit("doing", "AI กำลังแก้ตามที่ตรวจทาน...")
             elif repair >= MAX_REPAIRS:
                 return False, "ยังพัง: " + self._line(wrong)
             else:
+                self._strike("ยังพัง: " + wrong)
                 text = REPAIR.format(problems=wrong)
                 self.emit("doing", "AI กำลังแก้จุดที่พัง...")
             session, said = self._opencode(text, cancel, session)
@@ -609,12 +747,29 @@ class Night:
         self.plan.working(True)
         self._there, self._wanted = set(self.workspace.file_names()), self.plan.goal + " " + step["text"] + " " + step["check"]
         before, state, tries, note, good = (self._green, self._runs), WAITING, step["tries"] + 1, step["note"], False
+        if self._strike_step != step["id"]:
+            self._strike_step, self._strikes = step["id"], 0
+        self._did = []
         try:
-            good, note = self._improve(step, cancel)
+            try:
+                good, note = self._improve(step, cancel)
+            except Stumbled as error:
+                note = str(error)
+                if not isinstance(error, Stuck):
+                    self._strikes += 1
+                elif self.helper:
+                    self._strikes = STRIKES
+            if not good and self.helper and (self._strikes >= STRIKES or tries >= MAX_TRIES):
+                # The helper starts from the good state, not in the mess.
+                self._green, self._runs = before
+                self._take_back()
+                self._did, tries = [], MAX_TRIES
+                with self._helped(note):
+                    good, note = self._improve({**step, "tries": 1, "note": note}, cancel)
         except Stumbled as error:
             note = str(error)
         except (OllamaError, Cancelled, Broken):
-            tries -= 1              # not the fault of the step
+            tries, self._strikes = step["tries"], 0      # not the fault of the step
             raise
         finally:
             self._there = None

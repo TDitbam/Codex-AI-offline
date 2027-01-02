@@ -44,7 +44,8 @@ MODES = {"chat": "model", "code": "model_code", "night": "model_night"}      # m
 WEB = {"chat": "web", "code": "web_code", "night": "web_code"}      # where the switch of the web search is saved
 CONTEXT_SIZES = (8192, 16384, 32768, 65536, 131072)
 LEAST_CONTEXT = 16384       # for opencode: its own instructions are long
-PREFERRED = {"chat": ("qwen3.5:4b",), "code": ("qwen3.5:4b",), "night": ("gemma4:12b",)}
+PREFERRED = {"chat": ("qwen3.5:4b",), "code": ("qwen3.5:4b",), "night": ("qwen3.5:4b",)}
+HELPER = "gemma4:12b"      # steps in when the model of the night goes wrong
 MAX_ROWS = 400              # a whole night in one chat would be slow
 # What keys can do everywhere.
 KEY_ACTIONS = {"app_show": "แสดง / ซ่อนหน้าต่าง", "chat_new": "แชทใหม่", "ai_stop": "หยุด AI", "web_toggle": "ค้นเว็บ เปิด / ปิด",
@@ -82,7 +83,7 @@ class Backend(QObject):
         self._reached = None    # was Ollama there at the last look?
         self._state = {
             "version": __version__, "mode": settings["mode"] if settings["mode"] in MODES else "chat",
-            "busy": False, "status": "", "stats": "", "online": False, "models": [], "model": "",
+            "busy": False, "status": "", "stats": "", "online": False, "models": [], "model": "", "helper": "",
             "num_ctx": settings["num_ctx"], "contexts": list(CONTEXT_SIZES), "think": settings["think"], "can_think": False, "can_see": False, "images": [],
             "free": settings["free"], "run_as_admin": settings["run_as_admin"], "is_admin": is_admin(),
             "tts_on": self._tts_on(), "tts_mic": settings["tts_mic"], "tts_note": "",
@@ -188,6 +189,8 @@ class Backend(QObject):
             name = next(iter(sizes)) if mode == "chat" else max(sizes, key=sizes.get)
         self._update(models=list(sizes), model=name)
         self._update(can_think=self._ability("thinking"), can_see=self._ability("vision"), can_draw=self._ability("tools"))
+        wanted = self.store.settings["helper"] or HELPER
+        self._update(helper=wanted if mode == "night" and wanted in sizes and wanted != name else "")
 
     def _ability(self, name):
         return any(model["name"] == self._state["model"] and model[name] for model in self._models)
@@ -212,6 +215,11 @@ class Backend(QObject):
         if key == "model":
             if value in self._state["models"]:
                 self.store.set(MODES[self._state["mode"]], value)
+                self._show_model()
+            return
+        if key == "helper":
+            if not self._state["busy"] and (value == "off" or value in self._state["models"]):
+                self.store.set("helper", value)
                 self._show_model()
             return
         if key == "num_ctx":
@@ -971,7 +979,8 @@ class Backend(QObject):
         return Night(OllamaClient(self.store.settings["url"]), self.workspace, self._post, state["model"], max(state["num_ctx"], LEAST_CONTEXT),
                      state["think"] if self._ability("thinking") else None, self._plan, Copy(self.store.folder, self.workspace.root), self.store.folder / "opencode",
                      state["test_command"], state["start_command"],
-                     self._new_web("\n".join([goal, self._plan.goal] + [step["text"] for step in self._plan.shown()])) if state["web"] else None, state["free"], state["go_on"])
+                     self._new_web("\n".join([goal, self._plan.goal] + [step["text"] for step in self._plan.shown()])) if state["web"] else None, state["free"], state["go_on"],
+                     state["helper"], state["think"] if any(model["name"] == state["helper"] and model["thinking"] for model in self._models) else None)
 
     @Slot(str, str)
     def setCommands(self, test, start):

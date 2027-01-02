@@ -134,6 +134,21 @@ Rectangle {
 
         AppSwitch { objectName: "goOnSwitch"; label: "ทำครบแล้วให้ AI คิดงานต่อเอง จนกว่าจะกดหยุด"; checked: panel.s.go_on; onToggled: Backend.setSetting("go_on", checked) }
 
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Text { text: "ผิดปกติครบ 3 รอบ ให้ตัวนี้รับช่วง"; color: Theme.text }
+            AppComboBox {
+                objectName: "helperBox"
+                Layout.preferredWidth: 200
+                items: [{ key: "", label: "ไม่ใช้ตัวช่วย" }].concat(panel.s.models.filter(function(name) { return name !== panel.s.model }).map(function(name) { return { key: name, label: name } }))
+                currentKey: panel.s.helper
+                enabled: panel.idle && !panel.s.busy
+                onPicked: function(key) { Backend.setSetting("helper", key || "off") }
+            }
+            Note { text: panel.s.helper ? "ทำข้อนั้นจนจบ แล้วกลับไปใช้ " + panel.s.model : "" }
+        }
+
         // ----- how the app checks the work -----
         RowLayout {
             Layout.fillWidth: true
