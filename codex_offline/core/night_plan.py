@@ -82,7 +82,7 @@ class Plan:
                     goals.append({
                         "text": goal[:100],
                         "completed": bool(step["state"] == DONE),
-                        "total": 1 + sum(1 for s in self.past if " " in s.get("text", "") and goal[:20] in (" ".join(s["text"].split()))[:80])
+                        "total": 1 + sum(1 for s in self.past if not isinstance(s.get("text"), str) or len(s.get("text", "").strip()) == 0 or goal[:20] in (" ".join(s["text"].split()))[:80])
                     })
             completed = sum(1 for step in self.steps if step["state"] == DONE)
             total = len(self.steps) + len(self.past)
