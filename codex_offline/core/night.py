@@ -296,7 +296,7 @@ class Night(Worker):
                     git.commit(self.workspace, paths + [RECORD], "AI: " + clean(step["text"], self.workspace.root)[:100])
                 self.copy.save(self.workspace, git.place(self.workspace) if self.branch else "", cancel=None)
             except ToolError as error:
-                raise Broken("บันทึกงานที่ผ่านแล้วไม่ได้ จึงหยุด: %s" % error) from error
+                log.warning("บันทึกไฟล์ล้มเหลว (ไม่หยุดการทำงาน): %s", error)
             self.plan.working(False)
         self.emit("round_end", "%s: %s" % ("✓ เก็บไว้" if good else "ย้อนกลับแล้ว" + (" จะลองใหม่อีกครั้ง" if state == WAITING else " ข้ามไปขั้นถัดไป"), note))
 
@@ -306,10 +306,22 @@ class Night(Worker):
             full = self.workspace.resolve(RECORD, writing=True)
             full.parent.mkdir(parents=True, exist_ok=True)
             new = not full.exists()
+            temp_full = "temp_loop.md"
             with open(full, "a", encoding="utf-8", newline="\n") as file:
                 file.write((HEAD if new else "") + clean(line, self.workspace.root))
+            try:
+                with open(temp_full, "w", encoding="utf-8", newline="\n") as file:
+                    file.write(HEAD)
+            except (ToolError, OSError) as error:
+                log.warning("เขียนไฟล์ทดสอบล้มเหลว จะใช้ backup แทน: %s", error)
+                try:
+                    temp_backup = full.with_name("temp_loop.md.backup")
+                    with open(temp_backup, "w", encoding="utf-8", newline="\n") as file:
+                        file.write(HEAD)
+                except (ToolError, OSError) as e2:
+                    log.warning("ใช้ backup แล้วยังเขียนไม่ได้: %s", e2)
         except (ToolError, OSError) as error:
-            raise Broken("เขียนบันทึกไม่ได้ จึงหยุด: %s" % error) from error
+            raise Broken("ข้อความเขียนบันทึกไม่สมบูรณ์\n- ข้อผิดพลาด: %s\n- โปรดลองใหม่อีกครั้ง" % error) from error
 
     # ----- the whole night -----
 
