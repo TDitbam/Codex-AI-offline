@@ -103,6 +103,11 @@ class Stopping(unittest.TestCase):
     def test_by_name_only_its_own(self):
         name = os.path.basename(sys.executable)
         self.assertIn(name, self.stopper.stop({}, self.cancel))
+        second = self.start()
+        self.group.add(second)
+        self.assertIn(str(second.pid), self.stopper.stop({"program": "%s (%d)" % (name, second.pid)}, self.cancel))
+        second.wait(10)
+        self.assertIsNone(self.mine.poll())
         self.assertIn("Ended", self.stopper.stop({"program": name}, self.cancel))      # this test is a python.exe too, and lives
         self.mine.wait(10)
         self.assertIsNone(self.other.poll())
@@ -129,6 +134,51 @@ class Stopping(unittest.TestCase):
         self.group.close(end=True)
         self.mine.wait(10)
         self.assertIsNone(self.other.poll())
+
+
+    def test_store_programs_are_outside_of_the_job(self):
+        group = Group()
+        self.addCleanup(lambda: group.close(end=True))
+        with mock.patch.object(group, "_assign"):
+            parent = self.start("import sys, subprocess, time; time.sleep(1)\n"
+                                "print(subprocess.Popen([sys.executable, '-c', %r]).pid, flush=True); time.sleep(0.6)" % self.WAIT)
+            group.add(parent)
+            child = int(parent.stdout.readline())
+            parent.wait(10)
+            time.sleep(0.5)
+            self.assertEqual(group._members(), [])
+            self.assertIn(child, group.programs())
+            self.assertNotIn(self.other.pid, group.programs())
+            self.assertNotIn(os.getpid(), group.programs())
+            self.assertIn("Ended", tools.Stopper(group).stop({"program": os.path.basename(sys.executable)}, self.cancel))
+            self.assertNotIn(child, group.programs())
+        self.assertIsNone(self.other.poll())
+
+    def test_everything_ends_with_the_app(self):
+        """The app is killed; what it started (its own Ollama) must not stay behind."""
+        app = self.start("import subprocess, sys, time\nfrom codex_offline.core.process import Group\ngroup = Group(watch=False)\n"
+                         "child = subprocess.Popen([sys.executable, '-c', %r]); group.add(child); print(child.pid, flush=True); time.sleep(60)" % self.WAIT)
+        child = int(app.stdout.readline())
+        self.assertTrue(self.group.name_of(child))
+        app.kill()
+        app.wait(10)
+        end = time.monotonic() + 10
+        while self.group._made(child) and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertEqual(self.group._made(child), 0)
+
+    def test_used_again_process_ids(self):
+        """A program of the user must never count as ours because its parent got an old number."""
+        group = Group()
+        self.addCleanup(lambda: group.close(end=False))
+        group._closed.set()
+        made = {100: 10, 200: 50, 300: 15}
+        with mock.patch.object(group, "_members", return_value=[]), mock.patch.object(group, "_made", side_effect=lambda pid: made.get(pid, 0)), \
+                mock.patch.object(group, "_pairs", return_value=[(200, 100), (300, 100)]), mock.patch.object(group, "_assign"):
+            group._known, group._gone = {100: 10}, {100: 20}
+            group._look()
+            self.assertIn(300, group._known)
+            self.assertNotIn(200, group._known)     # made after the real parent was gone
 
 
 class Server(Base):

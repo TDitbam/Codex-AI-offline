@@ -13,6 +13,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import shutil
 import threading
@@ -166,11 +167,14 @@ class Stopper:
         return system.table(system.programs(cancel), self._running(), name)
 
     def _running(self):
-        return {pid: name for pid, name in self.group.programs().items() if pid not in self.protected and name.lower() != "opencode.exe"}
+        return {pid: name for pid, name in self.group.programs().items() if pid not in self.protected and not name.lower().startswith("opencode")}
 
     def stop(self, arguments, cancel):
         asked = str(arguments.get("program") or arguments.get("name") or arguments.get("pid") or "").strip().strip("\"'")
+        number = re.fullmatch(r".*?\D(\d{2,})\)?", asked)        # "python.exe 1234", as small models write it
         running = self._running()
+        if number and int(number.group(1)) in running:
+            asked = number.group(1)
         shown = ", ".join("%s (%d)" % (name or "?", pid) for pid, name in running.items() if name.lower() not in SHELLS) or "nothing"
         if not asked:
             return "You started and it still runs: " + shown

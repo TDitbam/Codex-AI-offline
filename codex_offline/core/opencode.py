@@ -112,6 +112,8 @@ class Server:
                                                    "OLLAMA_KEEP_ALIVE": "30m"}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **NO_WINDOW)
         except OSError as error:
             raise Unready("เปิด Ollama ให้ opencode ไม่ได้: %s" % error) from error
+        self.group = Group(watch=False)     # when the app dies, it must not stay and keep the graphics card
+        self.group.add(self.process)
         try:
             self._wait(cancel)
         except BaseException:
@@ -136,6 +138,7 @@ class Server:
     def close(self):
         if self.process.poll() is None:
             _kill_tree(self.process)
+        self.group.close(end=True)
 
 
 def _shown(path, root):

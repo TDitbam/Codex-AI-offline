@@ -152,7 +152,8 @@ What it says about its work:
 {claim}
 </claim>
 
-Is something made up? It claims what neither the change nor what it did shows, it uses files, functions or packages that do not exist, or it only pretends a result. Then write what, and the answer is NO.
+The app ran the tests and the program itself, after the work: what it knows for certain is proof. When the tests pass there, they pass. So never complain about which commands the AI used, in which folder, or that it did not run or show a test.
+Is something made up in the code? It says that it wrote something that is not in the change, or the change uses files, functions or packages that do not exist. Then write what, and the answer is NO.
 Compare the change with the step, requirement by requirement: is each one really in the code, and would the example of the check come out right? Did something that worked before disappear? Write what is missing or wrong in Thai, one to four short sentences. Style does not matter.
 Then the last line is exactly one word:
 YES if the step is done and nothing got worse

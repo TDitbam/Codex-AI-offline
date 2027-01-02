@@ -111,7 +111,7 @@ def table(rows, mine, wanted=""):
     wanted = wanted.strip().lower().removesuffix(".exe")
     if wanted:
         rows = [row for row in rows if wanted in row["name"].lower() or wanted == str(row["id"])]
-        chosen = rows[:40]
+        chosen = sorted(rows, key=lambda row: row["id"] not in mine)[:40]
     else:
         busy = sorted(rows, key=lambda row: -row["cpu"])[:MOST // 2] + sorted(rows, key=lambda row: -row["mb"])[:MOST // 2]
         chosen = [row for row in rows if row["id"] in mine or row["hangs"]]
