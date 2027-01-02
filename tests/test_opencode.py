@@ -134,6 +134,16 @@ class Running(Base):
         made = json.loads((self.home / "config/opencode/opencode.json").read_text(encoding="utf-8"))
         self.assertIn("del *", [rule["resource"] for rule in made["permissions"]])
 
+    def test_it_knows_its_own_source(self):
+        with mock.patch.object(opencode, "ToolServer", side_effect=opencode.ToolServer) as server:
+            self.run_it()
+            self.assertNotIn("the same program", server.call_args.args[1])
+            (self.root / "codex_offline").mkdir()
+            (self.root / "codex_offline/__init__.py").write_text("")
+            (self.root / "main.py").write_text("")
+            self.run_it()
+        self.assertIn("NOT an error", server.call_args.args[1])
+
     def test_rows_of_our_tools(self):
         def shown(tool, **given):
             return opencode.row({"tool": tool, "state": {"status": "completed", "input": given, "output": "o"}}, self.root)["text"]

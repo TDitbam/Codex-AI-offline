@@ -13,6 +13,7 @@ from PySide6.QtQuick import QQuickWindow, QSGRendererInterface
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication
 
+from .. import __version__
 from ..core.elevation import FLAG, is_admin, start_as_admin
 from ..core.store import Store, data_dir
 from ..core.single import Single
@@ -116,6 +117,24 @@ def self_test(report, folder):
     return 0 if result["ok"] else 1
 
 
+def check_itself():
+    """"--self-test" without more: no window on the screen, and the result as text. For who works on this program."""
+    import json
+    import tempfile
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        report = Path(folder) / "report.json"
+        code = self_test(report, folder)
+        result = json.loads(report.read_text(encoding="utf-8"))
+    say("Codex AI Offline %s: the self-test is ok, the program starts." % __version__ if code == 0 else "The self-test FAILED:\n" + str(result.get("error") or result))
+    return code
+
+
+def say(text):
+    if sys.stdout is not None:      # None in the EXE and under pythonw
+        print(text, flush=True)
+
+
 def hand_over(store, arguments):
     """True if the user wants admin rights and an elevated copy now runs instead of this one."""
     if not store.settings["run_as_admin"] or is_admin() or FLAG in arguments:
@@ -129,6 +148,8 @@ def hand_over(store, arguments):
 def main():
     if sys.argv[1:2] == ["--self-test"] and len(sys.argv) == 4:
         return self_test(sys.argv[2], sys.argv[3])
+    if "--self-test" in sys.argv[1:]:
+        return check_itself()
     setup_logging()
     store = Store()
     if hand_over(store, sys.argv[1:]):
@@ -136,6 +157,7 @@ def main():
     single = Single(data_dir())
     found = single.take(10 if FLAG in sys.argv else 0)      # the copy that asked for admin rights is still closing
     if found != "first":
+        say("Codex AI Offline is already open, so this second copy ends at once. This is not an error. To check the program without a window: main.py --self-test")
         if found == "refused":
             import ctypes
             ctypes.WinDLL("user32").MessageBoxW(None, "โปรแกรมเปิดอยู่แล้วด้วยสิทธิ์ admin เปิดได้จากไอคอนข้างนาฬิกา", "Codex AI Offline", 0x40)

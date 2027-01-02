@@ -248,7 +248,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `codex_offline/core/ollama.py` | Small Ollama client (standard library only), based on Streamer Suite's core/local_ai.py. | OllamaError, OllamaUnavailable, Cancelled, CancelToken, parse_url, is_cloud, OllamaClient |
 | `codex_offline/core/opencode.py` | Lets opencode (https://opencode.ai, MIT) do a whole job by itself, with a model of Ollama on this PC. | Unready, folder, program, download, config, Server, row, run |
 | `codex_offline/core/process.py` | Starting other programs from the packaged EXE. | clean_env, popen, Group |
-| `codex_offline/core/project.py` | What a project tells the AI: its rules file, and a guess of how it is tested and started. | rules_file, create_rules, suggest_test, suggest_start |
+| `codex_offline/core/project.py` | What a project tells the AI: its rules file, and a guess of how it is tested and started. | python_of, is_itself, about_itself, rules_file, create_rules, suggest_test, suggest_start |
 | `codex_offline/core/single.py` | One running copy for each data folder: a second start only brings the first window back. | Single |
 | `codex_offline/core/store.py` | Settings and saved chats: JSON files in %APPDATA%\Codex-AI-offline. | data_dir, Store, new_session |
 | `codex_offline/core/system.py` | What runs on this PC and how busy it is, for the AI that writes code. It only looks; nothing is changed here. | programs, services, machine, table, is_windows |
@@ -258,7 +258,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `codex_offline/core/web.py` | Our own web search: asks several open sources at once and ranks the answers, without an account. | public_address, fetch, decode, readable, mwmbl, wikipedia, hackernews, topic, news, ollama, words_of, pieces_of, likeness, part_of, rank, Web, lock_key, unlock_key |
 | `codex_offline/core/worklog.py` | The project's work log: ai-log/2027-01-02.md, one record per task, written by the app and not by the model. | clean, record, today, append, newest |
 | `codex_offline/core/workspace.py` | The project folder: its files, what the AI changed in them, and running commands there. | ToolError, TextFile, Change, decode, Workspace |
-| `codex_offline/ui/app.py` | Starts Qt Quick and shows the window. | OfflineNetwork, setup_logging, create, self_test, hand_over, main |
+| `codex_offline/ui/app.py` | Starts Qt Quick and shows the window. | OfflineNetwork, setup_logging, create, self_test, check_itself, say, hand_over, main |
 | `codex_offline/ui/backend.py` | Everything QML talks to: the three modes, project files, editor, settings. | Backend |
 | `codex_offline/ui/models.py` | List model for QML views, based on Streamer Suite's gui/qt/models.py. | RowsModel |
 | `codex_offline/ui/text.py` | Chat text for QML: split into prose and code, and colour code. | safe_markdown, segments, Highlighter |

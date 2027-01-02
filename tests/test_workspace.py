@@ -161,6 +161,21 @@ class Project(Base):
                 self.write(name, text.encode())
             self.assertEqual(suggest_start(self.ws), expected)
 
+    def test_project_with_its_own_python(self):
+        from codex_offline.core.project import about_itself, suggest_test
+        (self.root / ".venv/Scripts").mkdir(parents=True)
+        (self.root / ".venv/Scripts/python.exe").write_text("")
+        for path in self.root.glob("*.py"):
+            path.unlink()
+        (self.root / "main.py").write_text("x")
+        (self.root / "test_x.py").write_text("x")
+        self.assertEqual((suggest_start(self.ws), suggest_test(self.ws)), ('& ".venv\\Scripts\\python.exe" "main.py"', '& ".venv\\Scripts\\python.exe" -m unittest'))
+        self.assertEqual(about_itself(self.root), "")
+        (self.root / "codex_offline").mkdir()
+        (self.root / "codex_offline/__init__.py").write_text("")
+        self.assertEqual(suggest_start(self.ws), '& ".venv\\Scripts\\python.exe" main.py --self-test')       # never a second window of itself
+        self.assertIn(suggest_start(self.ws), about_itself(self.root))
+
 
 class Git(unittest.TestCase):
     def test_commands_find_git_outside_the_path(self):

@@ -22,6 +22,7 @@ from .download import fetch, program_folder
 from .git import environment
 from .ollama import OllamaError
 from .process import NO_WINDOW, Group, popen
+from .project import about_itself
 from .tools import FREE_HINT, HINT, NAME, Deleter, Stopper, ToolServer
 from .workspace import ToolError, Workspace, _kill_tree
 
@@ -192,7 +193,7 @@ def run(question, root, model, num_ctx, think, home, emit, cancel, session="", l
     group = Group()
     try:
         home = Path(home)
-        tools, hint = Deleter(Workspace(root), home / "deleted").tools() + Stopper(group, free, [pid for pid in [getattr(getattr(server, "process", None), "pid", 0)] if pid], root).tools(), (FREE_HINT if free else HINT).format(name=NAME)
+        tools, hint = Deleter(Workspace(root), home / "deleted").tools() + Stopper(group, free, [pid for pid in [getattr(getattr(server, "process", None), "pid", 0)] if pid], root).tools(), (FREE_HINT if free else HINT).format(name=NAME) + about_itself(Path(root))
         if web is not None:
             tools, hint = tools + web.tools(), hint + web.code_hint(NAME + "_", free)
         lent = ToolServer(tools, hint, cancel)
