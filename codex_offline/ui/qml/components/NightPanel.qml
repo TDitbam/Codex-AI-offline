@@ -20,10 +20,49 @@ Rectangle {
     // The chat above must stay readable: a part of the window at most, the rest scrolls.
     property real windowHeight: 860
     property bool more: false
+    // Going back is hidden twice, asks, and waits: nobody should do it by a slip of the hand.
+    property bool back: false
+    onMoreChanged: back = false
+    onIdleChanged: { back = false; sure.close() }
     implicitHeight: Math.min(body.implicitHeight + Theme.px(28), windowHeight * 0.6)
     radius: Theme.radius
     color: Theme.surface
     border.color: Theme.border
+
+    Dialog {
+        id: sure
+        objectName: "backDialog"
+        property var point: null
+        property int wait: 0
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(Theme.px(520), parent ? parent.width - Theme.px(32) : Theme.px(520))
+        modal: true
+        padding: Theme.px(20)
+        closePolicy: Popup.CloseOnEscape
+        background: Rectangle { color: Theme.surface; radius: Theme.radius; border.color: Theme.danger }
+        onOpened: { wait = 3; no.forceActiveFocus() }
+        Timer { interval: 1000; repeat: true; running: sure.opened && sure.wait > 0; onTriggered: sure.wait-- }
+        contentItem: ColumnLayout {
+            spacing: Theme.px(12)
+            Text { text: "⚠ แน่ใจไหมว่าจะย้อนงานทั้งโปรเจกต์"; color: Theme.warning; font.pixelSize: Theme.sectionSize; font.bold: true; Layout.fillWidth: true; wrapMode: Text.Wrap }
+            Text {
+                objectName: "backWarning"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                color: Theme.text
+                text: sure.point ? "ไฟล์จะกลับไปเป็นเหมือนตอน " + sure.point.label + "\n\nงาน " + sure.point.later + " commit หลังจากนั้นจะหายไปจากไฟล์ ทั้งของ AI และของคุณเอง รวมถึงงานที่ยังไม่ได้ commit"
+                    + "\n\nถ้าย้อนผิด ยังกลับมาได้ โปรแกรมทำจุดย้อนของตอนนี้ไว้ให้ก่อน" : ""
+            }
+            RowLayout {
+                spacing: Theme.px(8)
+                AppButton { id: no; objectName: "backNo"; label: "ไม่ย้อน"; onClicked: sure.close() }
+                AppButton { objectName: "backYes"; kind: "danger"; enabled: sure.wait === 0 && !panel.s.busy; label: sure.wait > 0 ? "อ่านก่อน (" + sure.wait + ")" : "ยืนยัน ย้อนเลย"
+                            onClicked: { sure.close(); panel.back = false; Backend.goBack(sure.point.key) } }
+            }
+        }
+    }
 
     component Note: Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: Theme.smallSize; textFormat: Text.PlainText }
     component Field: TextField {
@@ -178,6 +217,29 @@ Rectangle {
             Field { id: start; objectName: "startCommand"; implicitHeight: Theme.px(30); enabled: panel.idle; font.family: Theme.monoFamily; font.pixelSize: Theme.smallSize
                     placeholderText: panel.s.start_guess || "หาให้เอง"; onEditingFinished: Backend.setStart(start.text) }
         }
+
+        // ----- back to a backup -----
+        AppButton { objectName: "backToggle"; kind: "ghost"; implicitHeight: Theme.px(28); font.pixelSize: Theme.smallSize; label: panel.back ? "ซ่อนการย้อนงาน ▴" : "ย้อนงานทั้งหมด ▾"
+                    enabled: panel.idle && !panel.s.busy; onClicked: { panel.back = !panel.back; if (panel.back) Backend.refreshBackups() } }
+        RowLayout {
+            visible: panel.back && panel.s.backups.length > 0
+            Layout.fillWidth: true
+            spacing: Theme.px(8)
+            AppComboBox {
+                id: point
+                objectName: "backPoint"
+                Layout.fillWidth: true
+                Layout.maximumWidth: Theme.px(340)
+                property string chosen: ""
+                readonly property var row: panel.s.backups[Math.max(0, indexOfKey(chosen))]
+                items: panel.s.backups
+                currentKey: chosen
+                onPicked: function(key) { chosen = key }
+            }
+            AppButton { objectName: "backButton"; kind: "neutral"; label: "ย้อนไปจุดนี้..."; enabled: panel.idle && !panel.s.busy && !!point.row; onClicked: { sure.point = point.row; sure.open() } }
+            Item { Layout.fillWidth: true }
+        }
+        Note { visible: panel.back; text: panel.s.backups.length ? "โปรแกรมทำจุดย้อน (tag) ไว้ทุกครั้งก่อน AI เริ่ม กดแล้วจะถามยืนยันก่อน" : "ยังไม่มีจุดย้อน จะมีหลังให้ AI เริ่มทำครั้งแรกในโปรเจกต์ที่ใช้ Git" }
         }
         Text { objectName: "nightNote"; visible: text.length > 0; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.warning; text: panel.s.night_note; textFormat: Text.PlainText }
         Note { visible: panel.more || panel.windowHeight > Theme.px(720); text: (panel.s.is_admin ? "ตอนนี้มีสิทธิ์ admin โค้ดที่ AI เขียนจะรันด้วยสิทธิ์นี้ " : "") + "AI แก้ไฟล์และรันคำสั่งเองโดยไม่ถาม ลองเปิดโปรแกรมของคุณหลังทุกขั้น (ไม่รันเทสต์) ผิดซ้ำ 2 รอบจะหาสาเหตุและวิธีแก้ก่อน ขั้นที่ไม่ผ่านจะถูกย้อน " + (panel.s.go_on ? "ครบรายการแล้ว AI จะคิดงานต่อเอง" : "ครบแล้วหยุดเอง") + " อย่าแก้ไฟล์ในโปรเจกต์นี้ระหว่างทำ และอย่าพับจอโน้ตบุ๊ก" }

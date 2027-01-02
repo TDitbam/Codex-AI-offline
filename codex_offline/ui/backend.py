@@ -97,7 +97,7 @@ class Backend(QObject, AppPart, PicturePart, ProjectPart, ChatPart, NightPart):
             "web": False, "web_key": bool(settings["web_key"]),
             "opencode": "missing", "opencode_percent": 0, "opencode_note": "",      # missing | loading | ready
             "draw": "missing", "draw_percent": 0, "draw_note": "", "draw_size": "", "can_draw": False,     # as opencode
-            "go_on": settings["go_on"], "push_first": settings["push_first"], "night": "off", "night_note": "", "goal": "", "steps": [], "start_command": "", "start_guess": "",     # off | planning | on | ending
+            "go_on": settings["go_on"], "push_first": settings["push_first"], "night": "off", "night_note": "", "goal": "", "steps": [], "backups": [], "start_command": "", "start_guess": "",     # off | planning | on | ending
             "ui_scale": settings["ui_scale"], "to_tray": settings["to_tray"], "notify": settings["notify"], "tray": False, "keys": {}, "keys_refused": [],
             "url": settings["url"], "url_note": "", "data_folder": str(self.store.folder),
             "update": "", "update_note": "", "update_auto": settings["update_auto"],     # "" | checking | new | latest | error
@@ -141,14 +141,16 @@ class Backend(QObject, AppPart, PicturePart, ProjectPart, ChatPart, NightPart):
                 log.exception("UI event %s failed", kind)
 
     def _background(self, work, done):
-        """Run ``work`` on a thread; ``done(result, error)`` in the GUI."""
+        """Run ``work`` on a thread, which is returned; ``done(result, error)`` in the GUI."""
         def task():
             try:
                 result, error = work(), None
             except Exception as failure:
                 result, error = None, failure
             self._post("call", lambda: done(result, error))
-        threading.Thread(target=task, daemon=True).start()
+        thread = threading.Thread(target=task, daemon=True)
+        thread.start()
+        return thread
 
     def _on_call(self, callback):
         callback()

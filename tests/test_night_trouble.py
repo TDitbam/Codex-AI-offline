@@ -117,6 +117,23 @@ class WithGit(NightBase):
         self.assertNotIn("more.py", self.git("ls-tree", "--name-only", "main~1"))
         self.assertIn("more.py", self.git("ls-tree", "--name-only", "main"))
 
+    def test_go_back_and_forth_loses_nothing(self):
+        workspace = Workspace(self.root)
+        self.assertEqual(git.backups(workspace), [])
+        self.go(self.write("app.py", TWO), self.write("more.py", "y = 2\n"), jobs=["ก", "ข"])
+        (self.root / "mine.txt").write_text("not in a commit")
+        point = git.backups(workspace)[0]
+        self.assertEqual(point["later"], 2)
+        count, saved = git.go_back(workspace, point["key"])
+        self.assertEqual((count, self.app(), (self.root / "more.py").exists(), (self.root / "mine.txt").exists()), (3, APP, False, False))
+        self.assertEqual((self.git("status", "--porcelain"), self.git("branch", "--show-current")), ("", "main"))
+        with self.assertRaises(ToolError):
+            git.go_back(workspace, point["key"])        # already there
+        with self.assertRaises(ToolError):
+            git.go_back(workspace, "main")
+        git.go_back(workspace, saved)
+        self.assertEqual((self.app(), (self.root / "more.py").exists(), (self.root / "mine.txt").read_text()), (TWO, True, "not in a commit"))
+
     def test_goes_on_from_a_branch_of_older_versions(self):
         self.git("switch", "-q", "-c", "ai-loop-20270101-000000")
         self.copy.save(Workspace(self.root), "ai-loop-20270101-000000")

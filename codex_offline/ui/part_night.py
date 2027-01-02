@@ -1,6 +1,7 @@
 """Backend: the mode for 24 hours; the work itself is in core/night.py."""
 from PySide6.QtCore import Slot
 
+from ..core import git
 from ..core.copies import Copy
 from ..core.night import keep_awake, Night
 from ..core.ollama import OllamaClient
@@ -97,6 +98,48 @@ class NightPart:
         if self._night is not None:
             self._night.finish()
             self._update(night="ending")
+
+    # ----- back to a backup -----
+
+    @Slot()
+    def refreshBackups(self):
+        workspace = self.workspace
+        if self._state["mode"] != "night" or workspace is None:
+            return
+
+        def done(rows, error):
+            if self.workspace is workspace:
+                self._update(backups=rows or [], **({"night_note": str(error)} if error else {}))
+
+        self._background(lambda: git.backups(workspace), done)
+
+    @Slot(str)
+    def goBack(self, name):
+        """The user read the warning and agreed."""
+        if self._state["mode"] != "night" or self._state["busy"] or self.workspace is None:
+            return
+        if self._state["dirty"]:
+            self._update(night_note="บันทึกไฟล์ที่เปิดแก้อยู่ก่อน")
+            return
+        workspace = self.workspace
+
+        def done(result, error):
+            if error is not None:
+                text = str(error)
+            else:
+                text = "ย้อนแล้ว %d ไฟล์ ของก่อนย้อนอยู่ที่ tag %s รายการงานเดิมไม่ตรงกับไฟล์แล้ว กดแตกงานใหม่ก่อนเริ่ม" % result
+                self._add_row("notice", text=text)
+                self._save()
+            self._update(busy=False, status="", night_note=text)
+            if self._state["file"]:
+                self.openFile(self._state["file"])
+            self._show_undo()
+            self.refreshFiles()
+            self.refreshProject()
+            self.refreshBackups()
+
+        self._update(busy=True, status="กำลังย้อน...", night_note="")
+        self._worker = self._background(lambda: git.go_back(workspace, name), done)
 
     def _on_round(self, title):
         if len(self._messages.rows) > MAX_ROWS:

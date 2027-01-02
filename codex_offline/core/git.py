@@ -1,6 +1,7 @@
 """Git for the project. The AI works on the branch of the owner, every good step is a commit that begins with "AI: ".
 
-Only to_main, start, put_away and commit change the repository, and only on this PC. push sends it away,
+Before it starts, a tag "before-ai-..." marks the state of that moment; go_back returns to one.
+Only to_main, start, go_back, put_away and commit change the repository, and only on this PC. push sends it away,
 when the user turned that on.
 """
 import os
@@ -16,6 +17,8 @@ from .workspace import ToolError
 
 # Never put into a commit by the app itself: it could be sent to a public place later.
 SECRET = re.compile(r"(^|/)(\.env(\.(?!example|sample|template)[^/]*)?|id_(rsa|dsa|ecdsa|ed25519)|[^/]*\.(pem|key|pfx|p12|keystore)|credentials\.json|secrets?\.(json|ya?ml|toml))$", re.I)
+
+BACKUP = re.compile(r"before-(ai|undo)-(\d{8}-\d{6})(?:-\d+)?$")
 
 
 def find_git():
@@ -115,15 +118,68 @@ def to_main(workspace):
 
 
 def start(workspace):
-    """The branch the AI works on, which is the one the owner uses, or "" without Git. A tag marks where it began, so that all of it can be undone."""
+    """The branch the AI works on, which is the one the owner uses, or "" without Git. A tag marks where it began, see go_back."""
     if not find_git() or _git(workspace, "rev-parse", "--is-inside-work-tree")[0]:
         return ""
     name = current_branch(workspace)
     if not name:
         raise ToolError("Git ไม่ได้อยู่บน branch ไหน เลือก branch ใน GitHub Desktop ก่อน")
-    if _git(workspace, "rev-parse", "--verify", "--quiet", "HEAD")[0] == 0 and not _git(workspace, "tag", "--points-at", "HEAD", "--list", "before-ai-*")[1].strip():
-        _git(workspace, "tag", "before-ai-" + datetime.now().strftime("%Y%m%d-%H%M%S"))
+    if _git(workspace, "rev-parse", "--verify", "--quiet", "HEAD")[0] == 0:
+        _back_up(workspace, "ai")
     return name
+
+
+def _back_up(workspace, before):
+    """A tag on the present commit, unless one is there already. Returns its name."""
+    there = _git(workspace, "tag", "--points-at", "HEAD", "--list", "before-ai-*", "before-undo-*")[1].split()
+    if there:
+        return there[0]
+    name = first = "before-%s-%s" % (before, datetime.now().strftime("%Y%m%d-%H%M%S"))
+    number = 1
+    while _git(workspace, "rev-parse", "--verify", "--quiet", "refs/tags/" + name)[0] == 0:
+        number += 1
+        name = "%s-%d" % (first, number)
+    code, _output, error = _git(workspace, "tag", name)
+    if code:
+        raise ToolError("สร้างจุดย้อนไม่ได้ จึงยังไม่ทำอะไร: " + error[:300])
+    return name
+
+
+def backups(workspace, most=20):
+    """The backups this branch can go back to, newest first: [{"key": tag, "label": for the user, "later": commits since then}]"""
+    if not find_git() or _git(workspace, "rev-parse", "--verify", "--quiet", "HEAD")[0]:
+        return []
+    found = []
+    for name in _git(workspace, "tag", "--merged", "HEAD", "--list", "before-ai-*", "before-undo-*")[1].split():
+        parts = BACKUP.match(name)
+        if parts:
+            found.append((parts.group(2), name, parts.group(1)))
+    rows = []
+    for when, name, kind in sorted(found, reverse=True)[:most]:
+        later = int(_git(workspace, "rev-list", "--count", "refs/tags/%s..HEAD" % name)[1].strip() or 0)
+        rows.append({"key": name, "later": later, "label": "%s/%s/%s %s:%s  %s" % (when[6:8], when[4:6], when[:4], when[9:11], when[11:13], "ก่อน AI เริ่ม" if kind == "ai" else "ก่อนกดย้อน")})
+    return rows
+
+
+def go_back(workspace, name):
+    """Make the files as they were in this backup. That is a new commit: no history is lost, and the present state gets a tag first.
+    Returns (number of changed files, tag of the state before)."""
+    if name not in [row["key"] for row in backups(workspace)]:
+        raise ToolError("ไม่พบจุดย้อนนี้ใน branch ที่ใช้อยู่")
+    if not current_branch(workspace):
+        raise ToolError("Git ไม่ได้อยู่บน branch ไหน เลือก branch ใน GitHub Desktop ก่อน")
+    put_away(workspace)
+    here = (".", ":(exclude)ai-log")        # the log tells what happened, also that it was undone
+    changed = [path for path in _git(workspace, "diff", "--name-only", "--no-renames", "-z", "refs/tags/" + name, "HEAD", "--", *here)[1].split("\0") if path]
+    if not changed:
+        raise ToolError("ไฟล์ตอนนี้ตรงกับจุดนี้อยู่แล้ว ไม่มีอะไรให้ย้อน")
+    saved = _back_up(workspace, "undo")
+    for arguments in (("restore", "--source=refs/tags/" + name, "--staged", "--worktree", "--", *here), ("commit", "-q", "-m", "ย้อนกลับไปที่ %s (ของก่อนย้อนอยู่ที่ %s)" % (name, saved))):
+        code, output, error = _git(workspace, *arguments, timeout=120)
+        if code:
+            _git(workspace, "restore", "--source=HEAD", "--staged", "--worktree", "--", *here, timeout=120)
+            raise ToolError("ย้อนไม่สำเร็จ ไฟล์กลับเป็นเหมือนก่อนกด: " + (error or output)[:300])
+    return len(changed), saved
 
 
 def place(workspace):
