@@ -67,7 +67,9 @@ def fit(messages, budget):
             total += size_of(message)
     question = max((i for i, message in enumerate(messages) if message["role"] == "user"), default=1)
     start = 1
-    while total > budget and start < question:
+    while True:
+        if total <= budget:
+            break
         total -= size_of(messages[start])
         start += 1
         while start < question and messages[start]["role"] != "user":  # drop whole turns
