@@ -265,6 +265,31 @@ def hackernews(query):
 
 
 STACK = "https://api.stackexchange.com/2.3/"
+NAMES = re.compile(r"\b(?=\w*[A-Za-z])(?=\w*(?:[a-z][A-Z]|[A-Z]{2}|\d|_))\w{3,}\b")       # PySide6, setText, WM_CHAR
+FILLER = {"example", "examples", "code", "sample", "how", "to", "use", "using", "the", "in", "of", "and", "for", "with", "a", "an", "is", "what", "best", "way", "tutorial", "python",
+          "get", "set", "text", "copy", "error", "windows", "function", "method", "class", "documentation", "docs"}
+
+
+def shorter(query):
+    """Two words each that say most. The small sources want every word on the page, and models like long questions."""
+    names = list(dict.fromkeys(NAMES.findall(query)))
+    others = sorted({word for word in re.findall(r"[A-Za-z][\w.+#-]+", query) if word not in names and word.lower() not in FILLER}, key=lambda word: (-len(word), word))
+    found = [names[-2:]] if len(names) > 2 else []
+    if names and others:
+        found.append([names[0], others[0]])
+    elif len(names) < 3:
+        found.append((names + others)[:2])
+    return [" ".join(pair) for pair in found if len(pair) == 2 and " ".join(pair).lower() != query.lower()]
+
+
+def patiently(source, query):
+    """Ask again with fewer words while there is next to nothing."""
+    found = source(query)
+    for words in shorter(query):
+        if len(found) >= 3:
+            break
+        found = found + source(words)
+    return found
 
 
 def stackoverflow(query):
@@ -376,7 +401,8 @@ def part_of(text, part, size):
 
 def rank(query, groups):
     """[(title, address, extract)] best first. ``groups``: (weight, results) per source, each in its own order."""
-    words = {word: 3 if re.fullmatch(r"[\d.]+", word) else 1 for word in words_of(query)}     # 3.14 is not 3.10
+    names = {name.lower() for name in NAMES.findall(query)}
+    words = {word: 3 if word in names or re.fullmatch(r"[\d.]+", word) else 1 for word in words_of(query)}     # 3.14 is not 3.10
     scored, seen = [], set()
     for weight, results in groups:
         for place, (title, url, extract) in enumerate(results):
@@ -437,7 +463,7 @@ class Web:
         if not query:
             raise ToolError("query is empty")
         thai = re.search(r"[\u0e00-\u0e7f]", query)
-        sources = [("Mwmbl", 0.3, lambda: mwmbl(query)), ("Wikipedia", 0.2, lambda: wikipedia(query, "th" if thai else "en"))]
+        sources = [("Mwmbl", 0.3, lambda: patiently(mwmbl, query) if self.code and not thai else mwmbl(query)), ("Wikipedia", 0.2, lambda: wikipedia(query, "th" if thai else "en"))]
         if self.key:
             sources.insert(0, ("Ollama", 1.0, lambda: ollama(query, self.key)))
         if ASKS_NEWS.search(query) or str(args.get("news") or "").strip().lower() in ("yes", "true", "1", "ใช่"):
@@ -445,7 +471,7 @@ class Web:
             if not topic(query):
                 sources = sources[-1:]      # an encyclopedia or a portal has no news of today
         if self.code and not thai and len(sources) > 1:
-            sources += [("Stack Overflow", 0.45, lambda: stackoverflow(query)), ("Microsoft Learn", 0.3, lambda: microsoft(query))]
+            sources += [("Stack Overflow", 0.45, lambda: patiently(stackoverflow, query)), ("Microsoft Learn", 0.3, lambda: microsoft(query))]
         elif not thai and len(sources) > 1:
             sources.append(("Hacker News", 0.0, lambda: hackernews(query)))
         groups, problems = self._all(sources, cancel)

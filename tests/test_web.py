@@ -98,6 +98,17 @@ class Search(unittest.TestCase):
         self.assertEqual(web.rank("run python tests", [(0.2, [("Mare and twister", "https://a.example/1", "nothing of it")]), (0.3, [("Python tests", "https://a.example/2", "run")])]),
                          [("Python tests", "https://a.example/2", "run")])
 
+    def test_long_questions_are_asked_again_shorter(self):
+        self.assertEqual(web.shorter("PySide6 QApplication clipboard setText QClipboard"), ["setText QClipboard", "PySide6 clipboard"])
+        self.assertEqual(web.shorter("PySide6 set text clipboard copy"), ["PySide6 clipboard"])
+        self.assertEqual(web.shorter("robocopy mirror folder example"), ["robocopy folder"])
+        self.assertEqual(web.shorter("PySide6 clipboard"), [])
+        asked = []
+        self.assertEqual(web.patiently(lambda words: (asked.append(words), [words] * (3 if len(words.split()) < 3 else 0))[1], "PySide6 set text clipboard copy"), ["PySide6 clipboard"] * 3)
+        self.assertEqual(asked, ["PySide6 set text clipboard copy", "PySide6 clipboard"])
+        hits = [(0.3, [("Text tools", "https://a.example/1", "copy text"), ("QClipboard Class", "https://a.example/2", "setText")])]
+        self.assertEqual(web.rank("PySide6 copy text QClipboard setText", hits)[0][1], "https://a.example/2")      # names say more than common words
+
     def test_versions_are_one_word(self):
         found = web.rank("python 3.14", [(0, [("Python 3.10", "https://a.example", ""), ("Python 3.14", "https://b.example", "")])])
         self.assertEqual(found[0][0], "Python 3.14")
