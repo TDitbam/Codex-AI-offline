@@ -36,8 +36,8 @@ def build(text):
     head, mark, _old = text.partition(MARK)
     if not mark:
         raise SystemExit("marker not found in %s" % DOC)
-    tools = [tool["function"] for tool in (web.SEARCH_TOOL, web.PAGE_TOOL, chat.IMAGE_TOOL, lent.DELETE_TOOL)]
-    where = {"create_image": "แชทปกติ", "delete_files": "เขียนโค้ด"}
+    tools = [tool["function"] for tool in (web.SEARCH_TOOL, web.PAGE_TOOL, chat.IMAGE_TOOL, lent.DELETE_TOOL, lent.STOP_TOOL)]
+    where = {"create_image": "แชทปกติ", "delete_files": "เขียนโค้ด", "stop_program": "เขียนโค้ด"}
     parts = [
         ("ก. เครื่องมือที่โปรแกรมให้ AI", table(("ชื่อ", "โหมด", "พารามิเตอร์", "คำอธิบายที่โมเดลเห็น"), [
             ("`%s`" % tool["name"], where.get(tool["name"], "ทุกโหมด เมื่อเปิดค้นเว็บ"), ", ".join(tool["parameters"]["properties"]), tool["description"]) for tool in tools])),

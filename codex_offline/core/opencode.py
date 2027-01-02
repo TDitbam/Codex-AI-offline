@@ -21,8 +21,8 @@ from pathlib import Path
 from .download import fetch, program_folder
 from .git import environment
 from .ollama import OllamaError
-from .process import NO_WINDOW, popen
-from .tools import FREE_HINT, HINT, NAME, Deleter, ToolServer
+from .process import NO_WINDOW, Group, popen
+from .tools import FREE_HINT, HINT, NAME, Deleter, Stopper, ToolServer
 from .workspace import ToolError, Workspace, _kill_tree
 
 VERSION = "2.7.0"
@@ -36,7 +36,8 @@ REFUSED = ("git", "gh", "rm", "rmdir", "rd", "del", "erase", "ri", "Remove-Item"
            "Invoke-WebRequest", "Invoke-RestMethod", "Start-BitsTransfer", "ssh", "scp", "winget", "choco", "scoop", "msiexec", "reg", "schtasks", "sc", "setx",
            "netsh", "icacls", "takeown", "Set-ExecutionPolicy", "shutdown", "Restart-Computer", "Stop-Computer", "Stop-Process", "taskkill", "kill",
            "Invoke-Expression", "iex")
-REFUSAL = """โปรแกรมไม่ให้ AI ใช้คำสั่งนี้ เพราะย้อนกลับไม่ได้ ต่อเน็ต แก้ Git หรือออกนอกโฟลเดอร์โปรเจกต์ AI ทำงานต่อด้วยวิธีอื่นได้ (การลบไฟล์มีเครื่องมือให้แล้ว)"""
+REFUSAL = """โปรแกรมไม่ให้ AI ใช้คำสั่งนี้ เพราะย้อนกลับไม่ได้ ต่อเน็ต แก้ Git หรือออกนอกโฟลเดอร์โปรเจกต์ AI ทำงานต่อด้วยวิธีอื่นได้ (การลบไฟล์และปิดโปรแกรมมีเครื่องมือให้แล้ว)"""
+ENDING = ("taskkill", "TASKKILL", "Stop-Process", "stop-process", "spps", "kill", "pkill", "killall")
 HARMLESS = ("git status", "git diff", "git log", "git show", "git ls-files")
 
 
@@ -77,8 +78,9 @@ def download(show, cancel):
 
 
 def config(model, url, num_ctx, think, home="", mcp=None, free=False):
-    # These three are no protection: nobody is there to answer, and the others confuse small models.
+    # No protection: nobody is there to answer, others confuse small models, and ending programs by name ended this app too; for that there is a tool.
     always = [("*", "*", "allow"), ("question", "*", "deny"), ("opencode_*", "*", "deny"), ("execute", "*", "deny")]
+    always += [("shell", name + end, "deny") for name in ENDING for end in ("", " *", ".exe *")]
     rules = [("*", "*", "allow"), ("external_directory", "*", "deny"), ("webfetch", "*", "deny"), ("websearch", "*", "deny"), ("question", "*", "deny"),
              ("opencode_*", "*", "deny"), ("execute", "*", "deny"), ("edit", ".git/*", "deny"), ("edit", "*/.git/*", "deny")]
     if home:    # long output of its own commands is kept there
@@ -155,6 +157,8 @@ def row(part, root):
         text, detail = "run_command  " + str(given.get("command") or ""), state.get("output")
     elif name == NAME + "_delete_files":
         text, detail = "ลบไฟล์  " + ", ".join(map(str, given.get("paths") or [])), state.get("output")
+    elif name == NAME + "_stop_program":
+        text, detail = "ปิดโปรแกรม  " + str(given.get("program") or "(ดูว่ามีอะไรเปิดอยู่)"), state.get("output")
     elif name.startswith(NAME + "_"):
         text, detail = "%s  %s" % (name[len(NAME) + 1:], str(given.get("query") or given.get("url") or "")), state.get("output")
     else:
@@ -180,9 +184,10 @@ def run(question, root, model, num_ctx, think, home, emit, cancel, session="", l
     own = server is None
     server = server or Server(num_ctx, cancel)
     process = lent = None
+    group = Group()
     try:
         home = Path(home)
-        tools, hint = Deleter(Workspace(root), home / "deleted").tools(), (FREE_HINT if free else HINT).format(name=NAME)
+        tools, hint = Deleter(Workspace(root), home / "deleted").tools() + Stopper(group, free, [pid for pid in [getattr(getattr(server, "process", None), "pid", 0)] if pid]).tools(), (FREE_HINT if free else HINT).format(name=NAME)
         if web is not None:
             tools, hint = tools + web.tools(), hint + web.code_hint(NAME + "_", free)
         lent = ToolServer(tools, hint, cancel)
@@ -199,6 +204,7 @@ def run(question, root, model, num_ctx, think, home, emit, cancel, session="", l
         answer, problem, started, last, ended = "", "", time.monotonic(), [time.monotonic()], []
         with open(home / "last.log", "wb") as errors:
             process = popen(arguments + ["--", question], {**env, "PYTHONUTF8": "1"}, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors, **NO_WINDOW)
+            group.add(process)
 
             def stop():
                 _kill_tree(process)
@@ -244,6 +250,7 @@ def run(question, root, model, num_ctx, think, home, emit, cancel, session="", l
     finally:
         if process is not None and process.poll() is None:
             _kill_tree(process)
+        group.close(end=bool(limit) or cancel.is_set())     # alone at night, windows must not pile up; else the user may want to see it
         if lent is not None:
             lent.close()
         if own:

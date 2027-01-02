@@ -68,8 +68,8 @@
 
 - หนึ่งข้อความคือหนึ่งงานของ opencode รุ่น 2.7.0 (เก็บที่ `%USERPROFILE%\Codex-AI-models` ตรวจ SHA-256) แชทเดียวกันจำงานก่อนหน้าได้
 - โปรแกรมเปิด Ollama แยกให้ opencode ด้วย Context 16K ถึง 32K เพราะค่าเริ่มต้นของ Ollama ใหญ่จนล้นการ์ดจอ
-- `core/tools.py` เปิดเซิร์ฟเวอร์ MCP ในเครื่องให้ opencode ระหว่างทำงาน มี `delete_files` เสมอ และ `web_search` กับ `open_page` เมื่อเปิดค้นเว็บ ไฟล์ที่ลบย้ายไป `%APPDATA%\Codex-AI-offline\opencode\deleted` เก็บ 30 วัน
-- สวิตช์ **ไม่จำกัด AI** (`free` ปิดไว้ตั้งแต่แรก อยู่ในหน้าตั้งค่า) ตัดข้อห้ามข้อถัดไปและพร็อกซีตายออกทั้งหมด การตรวจงาน การย้อนไฟล์ในโปรเจกต์ และการรันเทสต์ยังทำงาน
+- `core/tools.py` เปิดเซิร์ฟเวอร์ MCP ในเครื่องให้ opencode ระหว่างทำงาน มี `delete_files` กับ `stop_program` เสมอ และ `web_search` กับ `open_page` เมื่อเปิดค้นเว็บ ไฟล์ที่ลบย้ายไป `%APPDATA%\Codex-AI-offline\opencode\deleted` เก็บ 30 วัน
+- สวิตช์ **ไม่จำกัด AI** (`free` ปิดไว้ตั้งแต่แรก อยู่ในหน้าตั้งค่า) ตัดข้อห้ามข้อถัดไปและพร็อกซีตายออก ยกเว้น `taskkill`, `Stop-Process` และ `kill` ที่ยังให้ใช้ `stop_program` แทน เพราะการปิดตามชื่อเคยปิด Codex AI ไปด้วย (เปิดไม่จำกัดแล้วปิดโปรแกรมอื่นได้ด้วยเลข PID) การตรวจงาน การย้อนไฟล์ในโปรเจกต์ และการรันเทสต์ยังทำงาน
 - ห้าม opencode: ใช้คำสั่งลบ เปลี่ยน Git ออกนอกโปรเจกต์ และต่อเน็ต (พร็อกซีตาย) กฎดูจากข้อความคำสั่ง จึงกันโปรแกรมที่ AI เขียนเองไม่ได้ทั้งหมด
 - โปรแกรมเทียบไฟล์ก่อนและหลัง จึงมีปุ่ม **ย้อนงานล่าสุด** แม้กดหยุดกลางงาน ไฟล์ที่ผู้ใช้แก้ต่อแล้วจะไม่ถูกทับ
 - จบงานแล้วตรวจไวยากรณ์และชื่อที่หายใน Python และ JSON
@@ -146,6 +146,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | ย้อนไฟล์ไม่ได้ | ไฟล์ถูกแก้หลังจาก AI แก้ โปรแกรมจึงไม่ทับ |
 | ขึ้น `Permission denied: shell` | โปรแกรมห้ามคำสั่งนั้น กดที่แถวเพื่อดู AI มักไปต่อเองได้ ถ้าต้องใช้คำสั่งนั้นจริง เปิดไม่จำกัด AI หลังสำรองไฟล์สำคัญ |
 | แชทบอกว่าสร้างภาพไม่ได้ | กดปุ่ม **สร้างภาพ** ดูว่าดาวน์โหลดแล้วหรือยัง และใช้โมเดลที่ใช้เครื่องมือได้ |
+| โหมด 24 ชม. ดับเองกลางงาน | ก่อนแก้ AI เคยสั่ง `taskkill` ปิด `python.exe` ทุกตัว รวมตัวโปรแกรมที่เปิดจากโค้ด โค้ดล่าสุดห้ามแล้ว |
 | ไฟล์ที่ AI ลบหายไป | กด **ย้อนงานล่าสุด** หรือดูใน `%APPDATA%\Codex-AI-offline\opencode\deleted` (เก็บ 30 วัน เฉพาะที่ลบด้วยเครื่องมือของโปรแกรม) |
 | gemma ไม่ถูกเรียก | ดูช่องตัวช่วยในโหมด 24 ชม. ต้องมีโมเดลในเครื่อง และต้องไม่ใช่โมเดลหลัก |
 | ช้ามาก | ใช้โมเดลเล็กลง หรือลด Context |
@@ -178,6 +179,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `open_page` | ทุกโหมด เมื่อเปิดค้นเว็บ | url, part | Read a web page from the search results, from another page or from the user. |
 | `create_image` | แชทปกติ | prompt, shape | Make a new picture and show it to the user. Not for sexual pictures or for fakes of real people. |
 | `delete_files` | เขียนโค้ด | paths | Delete files or folders of the project. Commands such as del, rm and Remove-Item are refused, so use this. |
+| `stop_program` | เขียนโค้ด | program | End a program that you started, for example a window that stays open. Commands such as taskkill and Stop-Process are refused, so use this. Without a name it lists what runs. |
 
 ## ภาคผนวก ข. ค่าเริ่มต้นใน settings.json
 
@@ -237,11 +239,11 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `codex_offline/core/night.py` | The mode for 24 hours: the owner says what they want, agrees to a list of steps, and opencode does one after the other. | Broken, Stumbled, Stuck, Plan, steps_in, is_new, chosen, verdict, try_start, weakened, scratch, Night, keep_awake |
 | `codex_offline/core/ollama.py` | Small Ollama client (standard library only), based on Streamer Suite's core/local_ai.py. | OllamaError, OllamaUnavailable, Cancelled, CancelToken, parse_url, is_cloud, OllamaClient |
 | `codex_offline/core/opencode.py` | Lets opencode (https://opencode.ai, MIT) do a whole job by itself, with a model of Ollama on this PC. | Unready, folder, program, download, config, Server, row, run |
-| `codex_offline/core/process.py` | Starting other programs from the packaged EXE. | clean_env, popen |
+| `codex_offline/core/process.py` | Starting other programs from the packaged EXE. | clean_env, popen, Group |
 | `codex_offline/core/project.py` | What a project tells the AI: its rules file, and a guess of how it is tested and started. | rules_file, create_rules, suggest_test, suggest_start |
 | `codex_offline/core/single.py` | One running copy for each data folder: a second start only brings the first window back. | Single |
 | `codex_offline/core/store.py` | Settings and saved chats: JSON files in %APPDATA%\Codex-AI-offline. | data_dir, Store, new_session |
-| `codex_offline/core/tools.py` | What the app lends opencode while it works: a small MCP server on this PC only. | Deleter, ToolServer |
+| `codex_offline/core/tools.py` | What the app lends opencode while it works: a small MCP server on this PC only. | Deleter, Stopper, ToolServer |
 | `codex_offline/core/update.py` | Asks GitHub whether a newer version was released. It never downloads or installs anything. | number, newest, is_newer |
 | `codex_offline/core/voice.py` | System TTS: short spoken notices, so the user need not watch the window. | find_cable, play, Voice |
 | `codex_offline/core/web.py` | Our own web search: asks several open sources at once and ranks the answers, without an account. | public_address, fetch, decode, readable, mwmbl, wikipedia, hackernews, topic, news, ollama, words_of, pieces_of, likeness, part_of, rank, Web, lock_key, unlock_key |

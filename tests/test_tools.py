@@ -2,6 +2,8 @@
 import http.client
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -11,6 +13,7 @@ from urllib.parse import urlsplit
 
 from codex_offline.core import tools, web
 from codex_offline.core.ollama import CancelToken
+from codex_offline.core.process import NO_WINDOW, Group
 from codex_offline.core.workspace import ToolError, Workspace
 
 
@@ -77,6 +80,55 @@ class Deleting(Base):
             os.utime(self.kept / name, (time.time() - days * 86400,) * 2)
         tools.Deleter(self.deleter.workspace, self.kept)
         self.assertEqual([path.name for path in self.kept.iterdir()], ["new"])
+
+
+@unittest.skipUnless(os.name == "nt", "job objects of Windows")
+class Stopping(unittest.TestCase):
+    WAIT = "import time; time.sleep(60)"
+
+    def start(self, code=WAIT):
+        process = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True, **NO_WINDOW)
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        return process
+
+    def setUp(self):
+        self.group, self.cancel = Group(), CancelToken()
+        self.addCleanup(lambda: self.group.close(end=True))
+        self.stopper = tools.Stopper(self.group)
+        self.mine, self.other = self.start(), self.start()
+        self.group.add(self.mine)
+
+    def test_by_name_only_its_own(self):
+        name = os.path.basename(sys.executable)
+        self.assertIn(name, self.stopper.stop({}, self.cancel))
+        self.assertIn("Ended", self.stopper.stop({"program": name}, self.cancel))      # this test is a python.exe too, and lives
+        self.mine.wait(10)
+        self.assertIsNone(self.other.poll())
+        self.assertIn("No program of yours", self.stopper.stop({"program": "notepad"}, self.cancel))
+
+    def test_by_number(self):
+        for pid in (os.getpid(), os.getppid(), self.other.pid):
+            with self.assertRaises(ToolError):
+                self.stopper.stop({"program": str(pid)}, self.cancel)
+        free = tools.Stopper(self.group, True)
+        with self.assertRaises(ToolError):
+            free.stop({"program": str(os.getpid())}, self.cancel)
+        free.stop({"program": self.other.pid}, self.cancel)
+        self.other.wait(10)
+        self.assertIsNone(self.mine.poll())
+
+    def test_what_lost_its_parent_still_belongs(self):
+        parent = self.start("import sys, subprocess\nsys.stdin.readline() if 0 else None\nimport time; time.sleep(1)\n"
+                            "print(subprocess.Popen([sys.executable, '-c', %r]).pid, flush=True)" % self.WAIT)
+        self.group.add(parent)
+        child = int(parent.stdout.readline())
+        parent.wait(10)
+        self.assertIn(child, self.group.programs())
+        self.group.close(end=True)
+        self.mine.wait(10)
+        self.assertIsNone(self.other.poll())
 
 
 class Server(Base):

@@ -2,6 +2,8 @@
 
 delete_files: deleting with a command is refused, because nothing could bring the files back. This one
 only reaches files of the project and keeps them in a folder of the app for a month.
+stop_program: ending a program with a command is refused too. "taskkill" by name also hits this app and
+other programs of the user; this one knows what the job started itself.
 web_search and open_page of web.py, when the user allows it: opencode and the commands it starts stay cut
 off from the internet, and these have rules: public addresses, and only ones from a search or the owner.
 """
@@ -31,15 +33,21 @@ CACHES = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
 DELETE_TOOL = tool_of("delete_files", "Delete files or folders of the project. Commands such as del, rm and Remove-Item are refused, so use this.", ["paths"],
                       paths=("array", "Names as seen from the project folder, patterns allowed, for example [\"old.py\", \"src/tmp_*.txt\"]"))
 DELETE_TOOL["function"]["parameters"]["properties"]["paths"]["items"] = {"type": "string"}
+STOP_TOOL = tool_of("stop_program", "End a program that you started, for example a window that stays open. Commands such as taskkill and Stop-Process are refused, so use this. "
+                    "Without a name it lists what runs.", [], program=("string", "Its name such as python.exe, or its process id"))
+SHELLS = {"powershell.exe", "pwsh.exe", "cmd.exe", "conhost.exe", "openconsole.exe"}
+STOP_HINT = """To end a program that you started, for example a window, use the tool {name}_stop_program with its name or process id. taskkill, Stop-Process and kill are always refused; do not try them.
+A program with a window does not end by itself: start it only when you must, and end it with that tool. To test it, call its functions instead.
+"""
 HINT = """Commands already run in the project folder: do not use cd.
 To delete files use the tool {name}_delete_files. The commands del, rm, rmdir and Remove-Item are always refused; do not try them.
 Git can only be read (status, diff, log); commands that change it are refused.
-"""
+""" + STOP_HINT
 
 FREE_HINT = """Commands already run in the project folder: do not use cd.
-Every command is allowed, also Git and the internet, and nobody is asked. Do only what the job needs, and nothing outside the project unless the job says so.
+Every other command is allowed, also Git and the internet, and nobody is asked. Do only what the job needs, and nothing outside the project unless the job says so.
 To delete files prefer the tool {name}_delete_files: what it deletes can be brought back.
-"""
+""" + STOP_HINT
 
 
 class Deleter:
@@ -132,6 +140,43 @@ class Deleter:
         return "Deleted: " + ", ".join(done)[:3000] + ("\nNot deleted: " + "; ".join(problems)[:1500] if problems else "")
 
 
+class Stopper:
+    """Ends programs of the running job. ``group``: a process.Group; ``free``: others too, when their id is given."""
+
+    def __init__(self, group, free=False, protected=()):
+        # The launcher of a virtual environment is the parent of this app and takes it along.
+        self.group, self.free, self.protected = group, free, {os.getpid(), os.getppid(), *protected}
+
+    def tools(self):
+        return [(STOP_TOOL, self.stop)]
+
+    def _running(self):
+        return {pid: name for pid, name in self.group.programs().items() if pid not in self.protected and name.lower() != "opencode.exe"}
+
+    def stop(self, arguments, cancel):
+        asked = str(arguments.get("program") or arguments.get("name") or arguments.get("pid") or "").strip().strip("\"'")
+        running = self._running()
+        shown = ", ".join("%s (%d)" % (name or "?", pid) for pid, name in running.items() if name.lower() not in SHELLS) or "nothing"
+        if not asked:
+            return "You started and it still runs: " + shown
+        if asked.isdigit():
+            pid = int(asked)
+            if pid in self.protected or self.group.name_of(pid).lower() in ("opencode.exe", "ollama.exe", "ollama app.exe"):
+                raise ToolError("This is the app you work in. It must go on.")
+            if pid not in running and not self.free:
+                raise ToolError("You did not start %d, so it stays. You started and it still runs: %s" % (pid, shown))
+            # The id of a shell stands for what it started, and that often has lost its parent.
+            wanted = [pid] + ([other for other, name in running.items() if name.lower() not in SHELLS] if running.get(pid, "").lower() in SHELLS else [])
+        else:
+            short = os.path.basename(asked.replace("\\", "/")).lower().removesuffix(".exe")
+            wanted = [pid for pid, name in running.items() if name.lower().removesuffix(".exe") == short]
+        names = {pid: running.get(pid) or self.group.name_of(pid) for pid in wanted}
+        done = [pid for pid in wanted if self.group.end(pid)]
+        if not done:
+            return "No program of yours with this name runs. You started and it still runs: " + shown
+        return "Ended: " + ", ".join("%s (%d)" % (names[pid] or "?", pid) for pid in done)
+
+
 class ToolServer:
     """Open while one job of opencode runs. ``tools``: [(definition, run(arguments, cancel) -> text, ...)]; ``hint``: when to use them."""
 
@@ -196,7 +241,7 @@ class ToolServer:
             return {}
         if method == "tools/list":
             return {"tools": [{"name": name, "description": entry[0]["function"]["description"], "inputSchema": entry[0]["function"]["parameters"],
-                               "annotations": {"readOnlyHint": name != "delete_files"}} for name, entry in self.tools.items()]}
+                               "annotations": {"readOnlyHint": name not in ("delete_files", "stop_program")}} for name, entry in self.tools.items()]}
         if method != "tools/call":
             raise KeyError(method)
         name, arguments = params.get("name"), params.get("arguments")

@@ -126,7 +126,8 @@ class Running(Base):
             opencode.run("go", self.root, "m", 8192, False, self.home, lambda *_event: None, self.cancel, free=True)
         self.assertIsNone(json.loads((self.home / "state.json").read_text())["proxy"])
         made = json.loads((self.home / "config/opencode/opencode.json").read_text(encoding="utf-8"))
-        self.assertEqual({rule["action"] for rule in made["permissions"] if rule["effect"] == "deny"}, {"question", "opencode_*", "execute"})
+        self.assertEqual({rule["action"] for rule in made["permissions"] if rule["effect"] == "deny"}, {"question", "opencode_*", "execute", "shell"})
+        self.assertEqual({rule["resource"].split()[0].removesuffix(".exe") for rule in made["permissions"] if rule["action"] == "shell"}, set(opencode.ENDING))
         self.assertIn("app", made["mcp"]["servers"])
         (self.root / "b.txt").write_bytes(b"b")
         self.run_it()       # and back again
@@ -137,6 +138,7 @@ class Running(Base):
         def shown(tool, **given):
             return opencode.row({"tool": tool, "state": {"status": "completed", "input": given, "output": "o"}}, self.root)["text"]
         self.assertEqual(shown("app_delete_files", paths=["a", "b"]), "ลบไฟล์  a, b")
+        self.assertEqual(shown("app_stop_program", program="python.exe"), "ปิดโปรแกรม  python.exe")
         self.assertEqual(shown("app_web_search", query="qt 6"), "web_search  qt 6")
         self.assertEqual(shown("app_open_page", url="https://a.b"), "open_page  https://a.b")
 
