@@ -14,7 +14,7 @@ from pathlib import Path
 from .process import NO_WINDOW, popen
 
 SKIP_DIRS = {".git", ".hg", ".svn", ".venv", "venv", "node_modules", "__pycache__", ".mypy_cache",
-             ".pytest_cache", ".ruff_cache", ".idea", ".vs", ".gradle", ".tools", "dist", "build", "target", "ai-log"}
+             ".pytest_cache", ".ruff_cache", ".idea", ".vs", ".gradle", ".tools", ".run", "dist", "build", "target", "ai-log"}
 MAX_FILE_BYTES = 2_000_000
 MAX_SEARCH_BYTES = 1_000_000
 MAX_OUTPUT_CHARS = 8_000

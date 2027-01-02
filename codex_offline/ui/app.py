@@ -135,6 +135,26 @@ def say(text):
         print(text, flush=True)
 
 
+def replace_other(single):
+    """Another version is open: the user decides whether it gives its place to this one. True when it did."""
+    try:
+        other = (data_dir() / "running.txt").read_text(encoding="utf-8").strip()
+    except OSError:
+        other = ""      # before 0.12.6
+    # Without a person at the keyboard, as when the AI starts us, nobody could answer.
+    if os.name != "nt" or other == __version__ or sys.stdin is not None and not sys.stdin.isatty():
+        return False
+    import ctypes
+    box = ctypes.WinDLL("user32").MessageBoxW
+    name = "ตัวเก่า" + (" (v%s)" % other if other else "")
+    if box(None, "%s ยังเปิดอยู่ ปิดแล้วเปิด v%s แทนไหม\n\nถ้า AI กำลังทำงานอยู่ งานขั้นที่ค้างจะหยุดและถูกย้อน" % (name, __version__), "Codex AI Offline", 0x24) != 6:      # question; 6: yes
+        return False
+    if single.ask_to_leave() and single.take(25) == "first":
+        return True
+    box(None, "%s ปิดเองไม่ได้ ให้คลิกขวาที่ไอคอนข้างนาฬิกา เลือก \"ออกจากโปรแกรม\" แล้วเปิดใหม่อีกครั้ง" % name, "Codex AI Offline", 0x40)
+    return False
+
+
 def hand_over(store, arguments):
     """True if the user wants admin rights and an elevated copy now runs instead of this one."""
     if not store.settings["run_as_admin"] or is_admin() or FLAG in arguments:
@@ -156,6 +176,8 @@ def main():
         return 0
     single = Single(data_dir())
     found = single.take(10 if FLAG in sys.argv else 0)      # the copy that asked for admin rights is still closing
+    if found == "running" and replace_other(single):
+        found = "first"
     if found != "first":
         say("Codex AI Offline is already open, so this second copy ends at once. This is not an error. To check the program without a window: main.py --self-test")
         if found == "refused":
@@ -164,7 +186,8 @@ def main():
         return 0
     app, engine, backend = create(sys.argv, store)
     tray = Tray(backend, engine.rootObjects()[0])
-    single.listen(lambda: backend._post("call", backend.showRequested.emit))
+    single.listen(lambda: backend._post("call", backend.showRequested.emit), lambda: backend._post("call", backend.requestExit))
+    (data_dir() / "running.txt").write_text(__version__, encoding="utf-8")
     backend.voice.say("app_admin" if is_admin() else "app_ready")
     backend.refreshModels()
     backend.check_update_daily()
