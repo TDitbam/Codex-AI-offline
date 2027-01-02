@@ -321,7 +321,7 @@ class Night(Worker):
                 except (ToolError, OSError) as e2:
                     log.warning("ใช้ backup แล้วยังเขียนไม่ได้: %s", e2)
         except (ToolError, OSError) as error:
-            raise Broken("เขียนบันทึกไม่ได้ จึงหยุด: %s" % error) from error
+            raise Broken("ข้อความเขียนบันทึกไม่สมบูรณ์\n- ข้อผิดพลาด: %s\n- โปรดลองใหม่อีกครั้ง" % error) from error
 
     # ----- the whole night -----
 
