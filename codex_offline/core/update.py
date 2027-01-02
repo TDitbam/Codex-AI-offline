@@ -40,3 +40,37 @@ def newest():
 
 def is_newer(version, current=__version__):
     return (number(version) or ()) > (number(current) or ())
+
+
+def format_diff(current, newest):
+    """Format version difference as human-readable string."""
+    curr_ver = number(current)
+    new_ver = number(newest)
+    
+    if not curr_ver or not new_ver:
+        return ""
+    
+    # คำนวณส่วนต่างแบบ tuple difference (เช่น 0.8.0 → 0.8.5 ได้ diff = (0, 0, 5))
+    diff = tuple(a - b for a, b in zip(curr_ver, new_ver))
+    
+    version_str = f"{curr_ver} → {new_ver}"
+    
+    # นับจำนวนฟีเจอร์ที่เพิ่มมา (major, minor, patch ที่เพิ่มขึ้น)
+    features_added = 0
+    if new_ver[0] > curr_ver[0]:
+        features_added += 1
+    elif new_ver[1] > curr_ver[1]:
+        features_added += 1
+    elif new_ver[2] > curr_ver[2]:
+        features_added += 1
+    
+    # นับจำนวน bugs ที่แก้ไข (ดูจากเวอร์ชันเก่าที่มี patch สูงกว่า หรือ minor สูงกว่า)
+    bugs_fixed = 0
+    if curr_ver[0] > new_ver[0]:
+        bugs_fixed += 1
+    elif curr_ver[1] > new_ver[1]:
+        bugs_fixed += 1
+    
+    version_str += f" (ใหม่ {features_added} features, แก้ไข {bugs_fixed} bugs)"
+    
+    return version_str
