@@ -23,6 +23,7 @@ from .git import environment
 from .ollama import OllamaError
 from .process import NO_WINDOW, Group, popen
 from .project import about_itself
+from .shells import Runner
 from .tools import FREE_HINT, HINT, NAME, Deleter, Stopper, ToolServer
 from .workspace import ToolError, Workspace, _kill_tree
 
@@ -37,6 +38,7 @@ REFUSED = ("git", "gh", "rm", "rmdir", "rd", "del", "erase", "ri", "Remove-Item"
            "Invoke-WebRequest", "Invoke-RestMethod", "Start-BitsTransfer", "ssh", "scp", "winget", "choco", "scoop", "msiexec", "reg", "schtasks", "sc", "setx",
            "netsh", "icacls", "takeown", "Set-ExecutionPolicy", "shutdown", "Restart-Computer", "Stop-Computer", "Stop-Process", "taskkill", "kill",
            "Invoke-Expression", "iex")
+CALLERS = ("cmd", "wsl", "bash")       # they would run the others; cmd is in run_command, which looks inside
 REFUSAL = """โปรแกรมไม่ให้ AI ใช้คำสั่งนี้ เพราะย้อนกลับไม่ได้ ต่อเน็ต แก้ Git หรือออกนอกโฟลเดอร์โปรเจกต์ AI ทำงานต่อด้วยวิธีอื่นได้ (การลบไฟล์และปิดโปรแกรมมีเครื่องมือให้แล้ว)"""
 LOOK_ONLY = "You can only read now: editing files and running commands is switched off. Write your answer as text.\n"
 ENDING = ("taskkill", "TASKKILL", "Stop-Process", "stop-process", "spps", "kill", "pkill", "killall")
@@ -87,7 +89,7 @@ def config(model, url, num_ctx, think, home="", mcp=None, free=False, look_only=
              ("opencode_*", "*", "deny"), ("execute", "*", "deny"), ("edit", ".git/*", "deny"), ("edit", "*/.git/*", "deny")]
     if home:    # long output of its own commands is kept there
         rules.append(("external_directory", str(home).replace("\\", "/") + "/data/opencode/shell/*", "allow"))
-    rules += [("shell", name + " *", "deny") for name in REFUSED] + [("shell", name + ".exe *", "deny") for name in REFUSED]
+    rules += [("shell", name + " *", "deny") for name in REFUSED + CALLERS] + [("shell", name + ".exe *", "deny") for name in REFUSED + CALLERS]
     rules += [("shell", name + " *", "allow") for name in HARMLESS]
     if free:
         rules = always
@@ -168,6 +170,8 @@ def row(part, root):
         text, detail = ("ดูเครื่อง  %s %s" % (given.get("about") or "programs", given.get("name") or "")).strip(), state.get("output")
     elif name == NAME + "_stop_program":
         text, detail = "ปิดโปรแกรม  " + str(given.get("program") or "(ดูว่ามีอะไรเปิดอยู่)"), state.get("output")
+    elif name == NAME + "_run_command":
+        text, detail = "run_command [%s]  %s" % (given.get("shell") or "powershell", given.get("command") or ""), state.get("output")
     elif name.startswith(NAME + "_"):
         text, detail = "%s  %s" % (name[len(NAME) + 1:], str(given.get("query") or given.get("url") or "")), state.get("output")
     else:
@@ -197,7 +201,9 @@ def run(question, root, model, num_ctx, think, home, emit, cancel, session="", l
     group = Group()
     try:
         home = Path(home)
-        tools, hint = Deleter(Workspace(root), home / "deleted").tools() + Stopper(group, free, [pid for pid in [getattr(getattr(server, "process", None), "pid", 0)] if pid], root).tools(), (FREE_HINT if free else HINT).format(name=NAME) + about_itself(Path(root))
+        stopper = Stopper(group, free, [pid for pid in [getattr(getattr(server, "process", None), "pid", 0)] if pid], root)
+        runner = Runner(root, group, stopper, REFUSED + ("wsl", "bash"), free, DEAD_PROXY)
+        tools, hint = Deleter(Workspace(root), home / "deleted").tools() + stopper.tools() + runner.tools(), (FREE_HINT if free else HINT).format(name=NAME) + about_itself(Path(root))
         if look_only:
             tools, hint = [], about_itself(Path(root)) + LOOK_ONLY
         if web is not None:

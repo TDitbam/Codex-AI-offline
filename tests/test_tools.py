@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import urlsplit
 
-from codex_offline.core import tools, web
+from codex_offline.core import opencode, shells, tools, web
 from codex_offline.core.ollama import CancelToken
 from codex_offline.core.process import NO_WINDOW, Group
 from codex_offline.core.workspace import ToolError, Workspace
@@ -179,6 +179,47 @@ class Stopping(unittest.TestCase):
             group._look()
             self.assertIn(300, group._known)
             self.assertNotIn(200, group._known)     # made after the real parent was gone
+
+
+class Running(Base):
+    def setUp(self):
+        super().setUp()
+        self.stopper, self.group = mock.Mock(), mock.Mock()
+        self.stopper.stop.return_value = "Ended"
+
+    def run_it(self, command, shell="powershell", free=False, **more):
+        return shells.Runner(self.root, self.group, self.stopper, opencode.REFUSED, free, "http://127.0.0.1:9").run({"shell": shell, "command": command, **more}, self.cancel)
+
+    @unittest.skipUnless(os.name == "nt", "Windows")
+    def test_shells(self):
+        self.assertEqual(self.run_it("echo one&& echo สอง", "cmd"), "Exit code: 0\none\nสอง")
+        self.assertIn("Exit code: 3", self.run_it("exit 3", "cmd"))
+        self.assertEqual(self.run_it("$a = 'สาม'; $a"), "Exit code: 0\nสาม")
+        self.assertIn(str(self.root), self.run_it("cd", "bat"))
+        self.assertIn("127.0.0.1:9", self.run_it("echo %HTTPS_PROXY%", "cmd"))
+        self.assertNotIn("127.0.0.1:9", self.run_it("echo %HTTPS_PROXY%", "cmd", free=True))
+        self.assertIn("stopped after 1", self.run_it("Start-Sleep 30", seconds=1))
+        with self.assertRaises(ToolError):
+            self.run_it("ls", "zsh")
+
+    def test_rules(self):
+        for command in ("del a.py", "echo x & DEL a.py", "for %f in (*) do erase %f", "cmd /c rd /s /q src", "git push", "type ..\\outside.txt", "type C:\\Windows\\win.ini", "dir %USERPROFILE%",
+                        "curl.exe https://a.example", "powershell -c Remove-Item a.py", "type ~/x"):
+            with self.subTest(command), self.assertRaises(ToolError):
+                self.run_it(command, "cmd")
+        for command in ("git status", "dir src", "python a.py --format x", 'type "%s"' % (self.root / "a.py"), "echo 1..2"):
+            with self.subTest(command):
+                self.assertEqual(shells.refusal(command, self.root, opencode.REFUSED), "")
+
+    def test_ending_programs_goes_the_safe_way(self):
+        for free in (False, True):
+            for command, wanted in (("taskkill /F /IM python.exe", "python.exe"), ("taskkill /PID 1234 /T /F", "1234"), ('taskkill /F /FI "IMAGENAME eq python.exe"', "python.exe"),
+                                    ("Stop-Process -Id 77 -Force", "77"), ("Stop-Process -Name my-app", "my-app")):
+                with self.subTest(command):
+                    self.run_it(command, free=free)
+                    self.assertEqual(self.stopper.stop.call_args.args[0], {"program": wanted})
+            with self.assertRaises(ToolError):
+                self.run_it("echo x; taskkill /IM python.exe", free=free)
 
 
 class Server(Base):

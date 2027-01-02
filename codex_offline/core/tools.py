@@ -4,6 +4,7 @@ delete_files: deleting with a command is refused, because nothing could bring th
 only reaches files of the project and keeps them in a folder of the app for a month.
 stop_program: ending a program with a command is refused too. "taskkill" by name also hits this app and
 other programs of the user; this one knows what the job started itself.
+run_command: any shell of Windows, see shells.py.
 system_status: looks at programs, load and services, see system.py; it changes nothing.
 web_search and open_page of web.py, when the user allows it: opencode and the commands it starts stay cut
 off from the internet, and these have rules: public addresses, and only ones from a search or the owner.
@@ -45,15 +46,17 @@ STOP_HINT = """To end a program that you started, for example a window, use the 
 A program with a window does not end by itself: start it only when you must, and end it with that tool. To test it, call its functions instead.
 When a program seems to hang, look first with {name}_system_status: no load and no answer means that it waits for something, full load means an endless loop. Find the cause in the code and repair it, then end the program and start it again. Do not end programs that you did not start only because they are busy.
 """
+RUN_HINT = """Your own shell tool is Windows PowerShell 5.1: there "&&", "||", "head", "grep" and "export" do not work. For commands of cmd or batch files, for "&&", and for programs that take long or go on running, use the tool {name}_run_command and name the shell: powershell, cmd or pwsh.
+"""
 HINT = """Commands already run in the project folder: do not use cd.
 To delete files use the tool {name}_delete_files. The commands del, rm, rmdir and Remove-Item are always refused; do not try them.
 Git can only be read (status, diff, log); commands that change it are refused.
-""" + STOP_HINT
+""" + RUN_HINT + STOP_HINT
 
 FREE_HINT = """Commands already run in the project folder: do not use cd.
 Every other command is allowed, also Git and the internet, and nobody is asked. Do only what the job needs, and nothing outside the project unless the job says so.
 To delete files prefer the tool {name}_delete_files: what it deletes can be brought back.
-""" + STOP_HINT
+""" + RUN_HINT + STOP_HINT
 
 
 class Deleter:
@@ -253,7 +256,7 @@ class ToolServer:
     def config(self):
         """For opencode.json. Without "codemode" the tools would be hidden behind a script, which small models cannot write."""
         return {"servers": {NAME: {"type": "remote", "url": self.url, "headers": {"Authorization": "Bearer " + self.token}, "codemode": False, "oauth": False,
-                                   "protocol": "legacy", "timeout": {"startup": 15000, "execution": 60000}}}}
+                                   "protocol": "legacy", "timeout": {"startup": 15000, "execution": 1860000}}}}
 
     def answer(self, method, params):
         if method == "initialize":
@@ -262,7 +265,7 @@ class ToolServer:
             return {}
         if method == "tools/list":
             return {"tools": [{"name": name, "description": entry[0]["function"]["description"], "inputSchema": entry[0]["function"]["parameters"],
-                               "annotations": {"readOnlyHint": name not in ("delete_files", "stop_program")}} for name, entry in self.tools.items()]}
+                               "annotations": {"readOnlyHint": name not in ("delete_files", "stop_program", "run_command")}} for name, entry in self.tools.items()]}
         if method != "tools/call":
             raise KeyError(method)
         name, arguments = params.get("name"), params.get("arguments")

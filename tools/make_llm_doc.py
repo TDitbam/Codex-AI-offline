@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codex_offline import __version__  # noqa: E402
-from codex_offline.core import chat, tools as lent, web  # noqa: E402
+from codex_offline.core import chat, shells, tools as lent, web  # noqa: E402
 from codex_offline.core.store import DEFAULTS  # noqa: E402
 from codex_offline.core.voice import PHRASES, SYSTEMS  # noqa: E402
 
@@ -36,8 +36,8 @@ def build(text):
     head, mark, _old = text.partition(MARK)
     if not mark:
         raise SystemExit("marker not found in %s" % DOC)
-    tools = [tool["function"] for tool in (web.SEARCH_TOOL, web.PAGE_TOOL, chat.IMAGE_TOOL, lent.DELETE_TOOL, lent.STOP_TOOL, lent.STATUS_TOOL)]
-    where = {"create_image": "แชทปกติ", "delete_files": "เขียนโค้ด", "stop_program": "เขียนโค้ด", "system_status": "เขียนโค้ด"}
+    tools = [tool["function"] for tool in (web.SEARCH_TOOL, web.PAGE_TOOL, chat.IMAGE_TOOL, lent.DELETE_TOOL, lent.STOP_TOOL, lent.STATUS_TOOL, shells.RUN_TOOL)]
+    where = {"create_image": "แชทปกติ", "delete_files": "เขียนโค้ด", "stop_program": "เขียนโค้ด", "system_status": "เขียนโค้ด", "run_command": "เขียนโค้ด"}
     parts = [
         ("ก. เครื่องมือที่โปรแกรมให้ AI", table(("ชื่อ", "โหมด", "พารามิเตอร์", "คำอธิบายที่โมเดลเห็น"), [
             ("`%s`" % tool["name"], where.get(tool["name"], "ทุกโหมด เมื่อเปิดค้นเว็บ"), ", ".join(tool["parameters"]["properties"]), tool["description"]) for tool in tools])),

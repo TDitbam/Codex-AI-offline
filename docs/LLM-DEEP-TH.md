@@ -1,4 +1,4 @@
-# Codex AI Offline 0.12.4 | เอกสารเชิงลึกสำหรับ AI
+# Codex AI Offline 0.12.5 | เอกสารเชิงลึกสำหรับ AI
 
 เอกสารนี้ทำให้ AI เช่น Google Gemini และ NotebookLM เข้าใจโปรแกรมสามด้าน คือวิธีใช้ กลไกข้างใน และการไล่แก้ปัญหา ภาคผนวกท้ายไฟล์สร้างจากโค้ดด้วย `tools/make_llm_doc.py` ถ้าใส่ใน NotebookLM ให้ลบฉบับเก่าออกก่อน เพราะ 0.10.0 ลบระบบเดิมไปมาก
 
@@ -70,6 +70,7 @@
 - หนึ่งข้อความคือหนึ่งงานของ opencode รุ่น 2.7.0 (เก็บที่ `%USERPROFILE%\Codex-AI-models` ตรวจ SHA-256) แชทเดียวกันจำงานก่อนหน้าได้
 - โปรแกรมเปิด Ollama แยกให้ opencode ด้วย Context 16K ถึง 32K เพราะค่าเริ่มต้นของ Ollama ใหญ่จนล้นการ์ดจอ
 - `core/tools.py` เปิดเซิร์ฟเวอร์ MCP ในเครื่องให้ opencode ระหว่างทำงาน มี `delete_files`, `stop_program` และ `system_status` เสมอ และ `web_search` กับ `open_page` เมื่อเปิดค้นเว็บ ไฟล์ที่ลบย้ายไป `%APPDATA%\Codex-AI-offline\opencode\deleted` เก็บ 30 วัน
+- `run_command` (`core/shells.py`) ให้ AI เลือก shell ได้: PowerShell, CMD และ PowerShell 7 ถ้ามี รอได้ถึง 30 นาที หรือเปิดทิ้งเบื้องหลัง เปิดไม่จำกัด AI ใช้ได้เกือบทุกคำสั่ง ปิดไว้จะห้ามลบ เปลี่ยน Git ต่อเน็ต และออกนอกโปรเจกต์เหมือนเดิม `taskkill` และ `Stop-Process` ถูกแปลงเป็น `stop_program` จึงไม่ปิดตัวเอง ไม่รองรับ WSL
 - `system_status` (`core/system.py`) ให้ AI ดูโปรแกรมที่เปิดอยู่ ตัวที่ค้าง (หน้าต่างไม่ตอบสนอง) CPU แรม การ์ดจอ NVIDIA ดิสก์ และ Service ดูได้อย่างเดียว ไม่ส่งชื่อหน้าต่างให้ AI `stop_program` ปิดโปรเซสของ Windows ไม่ได้ทุกกรณี
 - สวิตช์ **ไม่จำกัด AI** (`free` ปิดไว้ตั้งแต่แรก อยู่ในหน้าตั้งค่า) ตัดข้อห้ามข้อถัดไปและพร็อกซีตายออก ยกเว้น `taskkill`, `Stop-Process` และ `kill` ที่ยังให้ใช้ `stop_program` แทน เพราะการปิดตามชื่อเคยปิด Codex AI ไปด้วย (เปิดไม่จำกัดแล้วปิดโปรแกรมอื่นได้ด้วยเลข PID) การตรวจงาน การย้อนไฟล์ในโปรเจกต์ และการรันเทสต์ยังทำงาน
 - ห้าม opencode: ใช้คำสั่งลบ เปลี่ยน Git ออกนอกโปรเจกต์ และต่อเน็ต (พร็อกซีตาย) กฎดูจากข้อความคำสั่ง จึงกันโปรแกรมที่ AI เขียนเองไม่ได้ทั้งหมด
@@ -190,6 +191,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `delete_files` | เขียนโค้ด | paths | Delete files or folders of the project. Commands such as del, rm and Remove-Item are refused, so use this. |
 | `stop_program` | เขียนโค้ด | program | End a program that you started, for example a window that stays open. Commands such as taskkill and Stop-Process are refused, so use this. Without a name it lists what runs. |
 | `system_status` | เขียนโค้ด | about, name | Look at this PC: running programs with their load, which of them hang, processor, memory, graphics card, disk, or the services of Windows. It changes nothing. |
+| `run_command` | เขียนโค้ด | shell, command, seconds, background | Run a command in the shell you name: powershell, cmd (batch commands, dir, &&) or pwsh (PowerShell 7). It starts in the project folder and gives back the exit code and the output. |
 
 ## ภาคผนวก ข. ค่าเริ่มต้นใน settings.json
 
@@ -256,6 +258,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `codex_offline/core/opencode.py` | Lets opencode (https://opencode.ai, MIT) do a whole job by itself, with a model of Ollama on this PC. | Unready, folder, program, download, config, Server, row, run |
 | `codex_offline/core/process.py` | Starting other programs from the packaged EXE. | clean_env, popen, Group |
 | `codex_offline/core/project.py` | What a project tells the AI: its rules file, and a guess of how it is started. | python_of, is_itself, about_itself, rules_file, create_rules, suggest_start |
+| `codex_offline/core/shells.py` | Running a command for the AI in any shell of Windows: PowerShell, cmd and PowerShell 7. | decode, refusal, arguments, Runner |
 | `codex_offline/core/single.py` | One running copy for each data folder: a second start only brings the first window back. | Single |
 | `codex_offline/core/store.py` | Settings and saved chats: JSON files in %APPDATA%\Codex-AI-offline. | data_dir, Store, new_session |
 | `codex_offline/core/system.py` | What runs on this PC and how busy it is, for the AI that writes code. It only looks; nothing is changed here. | programs, services, machine, table, is_windows |
