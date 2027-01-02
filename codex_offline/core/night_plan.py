@@ -88,27 +88,61 @@ class Plan:
         def _validate_rounds(value):
             """Validate and normalize rounds value."""
             try:
-                value = int(value)
+                float_val = float(value)
+                if not isinstance(float_val, (int, float)):
+                    return 0
+                # Check for NaN or infinity
+                import math
+                if math.isnan(float_val) or math.isinf(float_val):
+                    return 0
+                value = int(float_val)
                 return max(0, min(value, 12))  # Ensure between 0 and 12
             except (ValueError, TypeError):
                 return 0
 
         def _validate_steps_value(value):
             """Validate and normalize steps value."""
+            import math
             if not isinstance(value, list):
                 return []
             validated = []
             for step in value:
                 if isinstance(step, dict) and isinstance(step.get("text"), str):
-                    validated_step = {
-                        "id": str(step.get("id", uuid.uuid4().hex)),
-                        "text": step["text"],
-                        "check": str(step.get("check") or ""),
-                        "state": WAITING,
-                        "tries": int(step.get("tries", 0)) if isinstance(step.get("tries"), (int, float)) else 0,
-                        "own": bool(step.get("own"))
-                    }
-                    validated.append(validated_step)
+                    tries_val = step.get("tries", 0)
+                    try:
+                        # Handle float or NaN values
+                        if isinstance(tries_val, (int, float)):
+                            if math.isnan(tries_val) or math.isinf(tries_val):
+                                tries_val = 0
+                            else:
+                                tries_val = int(tries_val)
+                        try:
+                            validated_step = {
+                                "id": str(step.get("id", uuid.uuid4().hex)),
+                                "text": step["text"],
+                                "check": str(step.get("check") or ""),
+                                "state": WAITING,
+                                "tries": tries_val,
+                                "own": bool(step.get("own"))
+                            }
+                        except:
+                            validated_step = {
+                                "id": str(uuid.uuid4().hex),
+                                "text": step["text"],
+                                "check": "",
+                                "state": WAITING,
+                                "tries": 0,
+                                "own": False
+                            }
+                    except Exception:
+                        validated_step = {
+                            "id": str(uuid.uuid4().hex),
+                            "text": step["text"],
+                            "check": "",
+                            "state": WAITING,
+                            "tries": 0,
+                            "own": False
+                        }
                 elif not isinstance(step, dict):
                     # Fallback: create minimal valid step with empty text
                     try:
