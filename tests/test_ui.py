@@ -206,6 +206,7 @@ class Window(unittest.TestCase):
         self.assertEqual(self.roles(), ["user", "tool", "assistant"])
         self.assertEqual((self.backend.state["undo_count"], self.item("editorArea").property("text")), (2, "x = 5\n"))
         self.assertEqual(self.asked[0][1:], ("", "coder:1b", 16384))
+        self.assertIn("Answer in Thai", self.asked[0][0])
         self.ask(text="ต่อ")
         self.idle()
         self.assertEqual(self.asked[1][1], "ses_9")

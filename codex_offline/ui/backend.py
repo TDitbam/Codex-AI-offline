@@ -10,6 +10,7 @@ GUI thread empties a few times per second, so streamed text stays cheap.
 import hashlib
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -861,7 +862,7 @@ class Backend(QObject):
         """Worker thread: opencode does one job in the project."""
         workspace, session = self.workspace, self.session
         # opencode reads AGENTS.md by itself.
-        asked = question + ("\n\n(Follow the rules in CODEX.md.)" if (workspace.root / "CODEX.md").is_file() else "") + "\n\n(Answer in the language of this request, in a few short lines.)"
+        asked = question + ("\n\n(Follow the rules in CODEX.md.)" if (workspace.root / "CODEX.md").is_file() else "") + "\n\n(Answer in %s, in a few short lines.)" % ("Thai language (ภาษาไทย)" if re.search("[\u0e00-\u0e7f]", question) else "the language of this request")
         before = workspace.snapshot(cancel)
         try:
             OllamaClient(self.store.settings["url"]).unload(state["model"])       # a second copy of the model does not fit beside it
