@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 Set-Location -LiteralPath $root
 $base = Join-Path $root 'TDitbam-Streamer-Suite'
+if (-not (Test-Path -LiteralPath $base)) { $base = Join-Path (Split-Path $root) 'TDitbam-Streamer-Suite' }     # beside this project
 
 $python = @("$root\.venv\Scripts\python.exe", "$base\.venv\Scripts\python.exe") |
     Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
