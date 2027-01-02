@@ -100,68 +100,13 @@ class Plan:
             except (ValueError, TypeError):
                 return 0
 
-        def _validate_steps_value(value):
-            """Validate and normalize steps value."""
-            import math
-            if not isinstance(value, list):
-                return []
-            validated = []
-            for step in value:
-                if isinstance(step, dict) and isinstance(step.get("text"), str):
-                    tries_val = step.get("tries", 0)
-                    try:
-                        # Handle float or NaN values
-                        if isinstance(tries_val, (int, float)):
-                            if math.isnan(tries_val) or math.isinf(tries_val):
-                                tries_val = 0
-                            else:
-                                tries_val = int(tries_val)
-                        try:
-                            validated_step = {
-                                "id": str(step.get("id", uuid.uuid4().hex)),
-                                "text": step["text"],
-                                "check": str(step.get("check") or ""),
-                                "state": WAITING,
-                                "tries": tries_val,
-                                "own": bool(step.get("own"))
-                            }
-                        except:
-                            validated_step = {
-                                "id": str(uuid.uuid4().hex),
-                                "text": step["text"],
-                                "check": "",
-                                "state": WAITING,
-                                "tries": 0,
-                                "own": False
-                            }
-                    except Exception:
-                        validated_step = {
-                            "id": str(uuid.uuid4().hex),
-                            "text": step["text"],
-                            "check": "",
-                            "state": WAITING,
-                            "tries": 0,
-                            "own": False
-                        }
-                elif not isinstance(step, dict):
-                    # Fallback: create minimal valid step with empty text
-                    try:
-                        validated.append({
-                            "id": str(uuid.uuid4().hex),
-                            "text": "",
-                            "check": "",
-                            "state": WAITING,
-                            "tries": 0,
-                            "own": False
-                        })
-                    except:
-                        pass
-            return validated
-
         self.rounds = _validate_rounds(saved.get("rounds"))  # how often the AI thought of more, max 12 rounds
         self.MAX_ROUNDS = 12  # maximum number of rounds for auto-summary generation
         self.past = [{"text": str(old["text"]), "state": DONE if old.get("state") == DONE else FAILED} for old in saved.get("past") or [] if isinstance(old, dict) and old.get("text")]
-        self.steps = _validate_steps_value(saved.get("steps"))
+        self.steps = [{"id": str(step["id"]), "text": step["text"], "check": str(step.get("check") or ""), "note": str(step.get("note") or ""),
+                       "state": step["state"] if step.get("state") in (DONE, FAILED) else WAITING, "tries": step["tries"] if type(step.get("tries")) is int else 0,
+                       "own": bool(step.get("own"))}
+                      for step in saved.get("steps") or [] if isinstance(step, dict) and step.get("id") and isinstance(step.get("text"), str)]
 
     def _save(self):
         _write(self._path, {"goal": self.goal, "ready": self.ready, "working": self._working, "rounds": self.rounds, "past": self.past, "steps": self.steps})

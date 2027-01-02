@@ -247,6 +247,7 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `codex_offline/core/download.py` | Downloads one large file, only when the user pressed a button. Fixed address, checked with SHA-256. | program_folder, fetch |
 | `codex_offline/core/elevation.py` | Running the app with administrator rights. Windows asks the user (UAC), not us. | is_admin, command, start_as_admin |
 | `codex_offline/core/git.py` | Git for the project. The AI works on the branch of the owner, every good step is a commit that begins with "AI: ". | find_git, environment, put_away, push, to_main, start, backups, go_back, place, current_branch, commit |
+| `codex_offline/core/history.py` | บันทึกประวัติการทำงานทั้งหมดเข้า SQLite ใน codex_offline/core/history.py | create_database, insert_work_log, insert_summary, get_work_by_task, get_recent_logs, get_statistics, close_database |
 | `codex_offline/core/hotkeys.py` | Keyboard keys that work in every program (RegisterHotKey). From Streamer Suite. | tidy, problem, codes, key_name, HotkeyListener |
 | `codex_offline/core/images.py` | Making pictures on this PC with stable-diffusion.cpp and the Z-Image-Turbo model. | engine_folder, engine, missing, ready, need, download, draw, new_name |
 | `codex_offline/core/night.py` | The mode for 24 hours: the owner says what they want, agrees to a list of steps, and opencode does one after the other. | Night, keep_awake |
@@ -263,7 +264,8 @@ core/workspace.py         ไฟล์ การย้อน และคำส�
 | `codex_offline/core/store.py` | Settings and saved chats: JSON files in %APPDATA%\Codex-AI-offline. | data_dir, Store, new_session |
 | `codex_offline/core/system.py` | What runs on this PC and how busy it is, for the AI that writes code. It only looks; nothing is changed here. | programs, services, machine, table, is_windows |
 | `codex_offline/core/tools.py` | What the app lends opencode while it works: a small MCP server on this PC only. | Deleter, Stopper, ToolServer |
-| `codex_offline/core/update.py` | Asks GitHub whether a newer version was released. It never downloads or installs anything. | number, newest, is_newer |
+| `codex_offline/core/update.py` | Asks GitHub whether a newer version was released. It never downloads or installs anything. | number, newest, is_newer, format_diff |
+| `codex_offline/core/verify_db.py` | Verify the history database exists and show its contents |  |
 | `codex_offline/core/voice.py` | System TTS: short spoken notices, so the user need not watch the window. | find_cable, play, Voice |
 | `codex_offline/core/web.py` | Our own web search: asks several open sources at once and ranks the answers, without an account. | public_address, fetch, decode, readable, mwmbl, wikipedia, hackernews, topic, news, ollama, words_of, pieces_of, likeness, part_of, rank, Web, lock_key, unlock_key |
 | `codex_offline/core/worklog.py` | The project's work log: ai-log/2027-01-02.md, one record per task, written by the app and not by the model. | clean, record, today, append, newest |
