@@ -27,8 +27,8 @@ Rectangle {
         spacing: 0
         RowLayout {
             Layout.fillWidth: true
-            Layout.margins: 10
-            spacing: 6
+            Layout.margins: Theme.px(10)
+            spacing: Theme.px(6)
             Text {
                 Layout.fillWidth: true
                 text: (editor.s.dirty ? "● " : "") + editor.s.file
@@ -37,16 +37,16 @@ Rectangle {
                 font.bold: true
                 elide: Text.ElideLeft
             }
-            AppButton { implicitHeight: 30; kind: "ghost"; label: "โหลดใหม่"; onClicked: editor.reloadRequested() }
-            AppButton { implicitHeight: 30; label: "บันทึก"; enabled: editor.s.dirty; onClicked: editor.save() }
-            AppButton { implicitHeight: 30; implicitWidth: 36; kind: "ghost"; label: "✕"; onClicked: editor.closeRequested() }
+            AppButton { implicitHeight: Theme.px(30); kind: "ghost"; label: "โหลดใหม่"; onClicked: editor.reloadRequested() }
+            AppButton { implicitHeight: Theme.px(30); label: "บันทึก"; enabled: editor.s.dirty; onClicked: editor.save() }
+            AppButton { implicitHeight: Theme.px(30); implicitWidth: Theme.px(36); kind: "ghost"; label: "✕"; onClicked: editor.closeRequested() }
         }
         Text {
             visible: text.length > 0
             Layout.fillWidth: true
-            Layout.leftMargin: 10
-            Layout.rightMargin: 10
-            Layout.bottomMargin: 8
+            Layout.leftMargin: Theme.px(10)
+            Layout.rightMargin: Theme.px(10)
+            Layout.bottomMargin: Theme.px(8)
             text: editor.s.file_error
             textFormat: Text.PlainText
             color: Theme.warning
@@ -69,7 +69,7 @@ Rectangle {
                 selectedTextColor: Theme.text
                 font.family: Theme.monoFamily
                 font.pixelSize: Theme.boldSize
-                tabStopDistance: 32
+                tabStopDistance: Theme.px(32)
                 background: null
                 onTextChanged: Backend.editorChanged(text)
             }

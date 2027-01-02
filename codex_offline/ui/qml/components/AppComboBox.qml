@@ -37,8 +37,8 @@ ComboBox {
         currentIndex = Qt.binding(function() { return indexOfKey(currentKey) })
     }
     contentItem: Text {
-        leftPadding: 10
-        rightPadding: control.indicator.width + 6
+        leftPadding: Theme.px(10)
+        rightPadding: control.indicator.width + Theme.px(6)
         text: control.displayText
         font: control.font
         color: control.enabled ? Theme.text : Theme.muted
@@ -46,21 +46,21 @@ ComboBox {
         elide: Text.ElideRight
     }
     background: Rectangle {
-        radius: 8
+        radius: Theme.px(8)
         color: control.enabled ? (control.hovered ? Theme.surfaceHover : Theme.surfaceAlt) : Theme.surface
         border.width: 1
         border.color: control.activeFocus ? Theme.accent : Theme.border
     }
     indicator: Text {
-        x: control.width - width - 10
+        x: control.width - width - Theme.px(10)
         y: (control.height - height) / 2
         text: "▾"
         color: Theme.muted
-        font.pixelSize: 12
+        font.pixelSize: Theme.px(12)
     }
     delegate: ItemDelegate {
         width: ListView.view ? ListView.view.width : control.width
-        height: 32
+        height: Theme.px(32)
         highlighted: control.highlightedIndex === index
         contentItem: Text {
             text: control.plainItems ? modelData : modelData.label
@@ -69,13 +69,13 @@ ComboBox {
             elide: Text.ElideRight
             verticalAlignment: Text.AlignVCenter
         }
-        background: Rectangle { color: highlighted ? Theme.accent : "transparent"; radius: 6 }
+        background: Rectangle { color: highlighted ? Theme.accent : "transparent"; radius: Theme.px(6) }
     }
     popup: Popup {
         y: control.height + 2
         width: control.width
-        implicitHeight: Math.min(contentItem.implicitHeight + 8, 320)
-        padding: 4
+        implicitHeight: Math.min(contentItem.implicitHeight + Theme.px(8), Theme.px(320))
+        padding: Theme.px(4)
         contentItem: ListView {
             clip: true
             implicitHeight: contentHeight
@@ -83,6 +83,6 @@ ComboBox {
             currentIndex: control.highlightedIndex
             ScrollIndicator.vertical: ScrollIndicator {}
         }
-        background: Rectangle { color: Theme.surfaceAlt; radius: 8; border.color: Theme.border }
+        background: Rectangle { color: Theme.surfaceAlt; radius: Theme.px(8); border.color: Theme.border }
     }
 }

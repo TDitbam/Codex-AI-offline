@@ -7,12 +7,12 @@ Rectangle {
     property string code
     property string lang
     color: Theme.input
-    radius: 8
+    radius: Theme.px(8)
     border.color: Theme.border
-    implicitHeight: 30 + area.implicitHeight + 10
+    implicitHeight: Theme.px(30) + area.implicitHeight + Theme.px(10)
 
     Text {
-        x: 12; height: 30
+        x: Theme.px(12); height: Theme.px(30)
         text: block.lang || "code"
         color: Theme.muted
         font.pixelSize: Theme.smallSize
@@ -20,9 +20,9 @@ Rectangle {
     }
     AppButton {
         anchors.right: parent.right
-        anchors.rightMargin: 4
-        y: 3
-        implicitHeight: 24
+        anchors.rightMargin: Theme.px(4)
+        y: Theme.px(3)
+        implicitHeight: Theme.px(24)
         kind: "ghost"
         label: copied.running ? "คัดลอกแล้ว" : "คัดลอก"
         font.pixelSize: Theme.smallSize
@@ -31,15 +31,15 @@ Rectangle {
     }
     ScrollView {
         id: area
-        y: 30
+        y: Theme.px(30)
         width: parent.width
-        implicitHeight: edit.implicitHeight + 8
-        contentWidth: edit.implicitWidth + 24
+        implicitHeight: edit.implicitHeight + Theme.px(8)
+        contentWidth: edit.implicitWidth + Theme.px(24)
         ScrollBar.vertical.policy: ScrollBar.AlwaysOff
         TextEdit {
             id: edit
             ContextMenu.menu: TextMenu { target: edit; whole: block.code }
-            x: 12
+            x: Theme.px(12)
             text: block.code
             textFormat: TextEdit.PlainText
             readOnly: true

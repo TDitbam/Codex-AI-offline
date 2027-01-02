@@ -8,16 +8,16 @@ Rectangle {
     id: card
     readonly property var s: Backend.state
     visible: s.mode !== "chat" && s.opencode !== "ready"
-    implicitHeight: body.implicitHeight + 28
+    implicitHeight: body.implicitHeight + Theme.px(28)
     radius: Theme.radius
     color: Theme.surface
     border.color: Theme.warning
 
     ColumnLayout {
         id: body
-        x: 14; y: 14
-        width: parent.width - 28
-        spacing: 8
+        x: Theme.px(14); y: Theme.px(14)
+        width: parent.width - Theme.px(28)
+        spacing: Theme.px(8)
         Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text; font.bold: true; text: "ต้องมี opencode ก่อน (ดาวน์โหลดครั้งเดียว 126 MB จาก GitHub)" }
         Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: Theme.smallSize
                text: "เป็นตัวลงมือเขียนโค้ด ใช้โมเดลในเครื่องของคุณ ต่อเน็ตเองไม่ได้ ค้นเว็บได้เฉพาะผ่านโปรแกรมนี้เมื่อเปิดค้นเว็บ" }

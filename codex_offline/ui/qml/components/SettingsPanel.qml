@@ -10,8 +10,8 @@ Popup {
     objectName: "settingsPanel"
     parent: Overlay.overlay
     anchors.centerIn: parent
-    width: Math.min(560, parent ? parent.width - 40 : 560)
-    height: Math.min(content.implicitHeight + 92, parent ? parent.height - 40 : 600)
+    width: Math.min(Theme.px(560), parent ? parent.width - Theme.px(40) : Theme.px(560))
+    height: Math.min(content.implicitHeight + Theme.px(92), parent ? parent.height - Theme.px(40) : Theme.px(600))
     modal: true
     padding: 0
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -20,15 +20,15 @@ Popup {
 
     component Note: Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: Theme.smallSize; textFormat: Text.PlainText }
     component Title: Text { Layout.fillWidth: true; color: Theme.text; font.bold: true; font.pixelSize: Theme.boldSize }
-    component Line: Rectangle { Layout.fillWidth: true; Layout.topMargin: 6; Layout.bottomMargin: 6; implicitHeight: 1; color: Theme.border }
+    component Line: Rectangle { Layout.fillWidth: true; Layout.topMargin: Theme.px(6); Layout.bottomMargin: Theme.px(6); implicitHeight: 1; color: Theme.border }
 
     contentItem: ColumnLayout {
         spacing: 0
         RowLayout {
             Layout.fillWidth: true
-            Layout.margins: 20
-            Layout.bottomMargin: 12
-            Text { Layout.fillWidth: true; text: "ตั้งค่า"; color: Theme.text; font.bold: true; font.pixelSize: 20 }
+            Layout.margins: Theme.px(20)
+            Layout.bottomMargin: Theme.px(12)
+            Text { Layout.fillWidth: true; text: "ตั้งค่า"; color: Theme.text; font.bold: true; font.pixelSize: Theme.px(20) }
             AppButton { objectName: "settingsClose"; kind: "ghost"; label: "ปิด"; onClicked: panel.close() }
         }
         Flickable {
@@ -37,21 +37,21 @@ Popup {
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: width
-            contentHeight: content.implicitHeight + 20
+            contentHeight: content.implicitHeight + Theme.px(20)
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
 
             ColumnLayout {
                 id: content
-                x: 20
-                width: area.width - 40
-                spacing: 8
+                x: Theme.px(20)
+                width: area.width - Theme.px(40)
+                spacing: Theme.px(8)
 
                 // ----- version -----
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 12
+                    spacing: Theme.px(12)
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
@@ -83,7 +83,7 @@ Popup {
                 }
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 8
+                    spacing: Theme.px(8)
                     TextField {
                         id: address
                         ContextMenu.menu: TextMenu { target: address }
@@ -93,7 +93,7 @@ Popup {
                         enabled: !panel.s.busy
                         color: Theme.text
                         selectionColor: Theme.accentHover
-                        background: Rectangle { color: Theme.input; radius: 8; border.color: address.activeFocus ? Theme.accent : Theme.border }
+                        background: Rectangle { color: Theme.input; radius: Theme.px(8); border.color: address.activeFocus ? Theme.accent : Theme.border }
                         onAccepted: if (save.enabled) save.clicked()
                     }
                     AppButton {
@@ -111,7 +111,7 @@ Popup {
                     Text { Layout.fillWidth: true; text: "ความจำของแชท (Context)"; color: Theme.text }
                     AppComboBox {
                         objectName: "contextBox"
-                        Layout.preferredWidth: 150
+                        Layout.preferredWidth: Theme.px(150)
                         items: panel.s.contexts.map(function(n) { return { key: n, label: n / 1024 + "K" } })
                         currentKey: panel.s.num_ctx
                         enabled: !panel.s.busy
@@ -119,6 +119,20 @@ Popup {
                     }
                 }
                 Note { text: "ยิ่งมาก AI ยิ่งจำได้ยาว แต่ใช้แรมการ์ดจอมากขึ้นและช้าลง โหมดเขียนโค้ดใช้ 16K ถึง 32K เสมอ" }
+                Line {}
+
+                // ----- size -----
+                RowLayout {
+                    Layout.fillWidth: true
+                    Text { Layout.fillWidth: true; text: "ขนาดตัวหนังสือและปุ่ม"; color: Theme.text }
+                    AppComboBox {
+                        objectName: "scaleBox"
+                        Layout.preferredWidth: Theme.px(150)
+                        items: [{ key: 0, label: "ตามขนาดจอ" }].concat([85, 100, 115, 130, 150, 175, 200].map(function(n) { return { key: n, label: n + "%" } }))
+                        currentKey: panel.s.ui_scale
+                        onPicked: function(key) { Backend.setSetting("ui_scale", key) }
+                    }
+                }
                 Line {}
 
                 // ----- beside the clock -----
@@ -141,11 +155,11 @@ Popup {
                         spacing: 2
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 10
+                            spacing: Theme.px(10)
                             Text { Layout.fillWidth: true; text: row.modelData.title; color: Theme.text; elide: Text.ElideRight }
                             HotkeyField {
                                 id: field
-                                Layout.preferredWidth: 250
+                                Layout.preferredWidth: Theme.px(250)
                                 Layout.fillWidth: false
                                 action: row.modelData.key
                                 hotkey: panel.s.keys[row.modelData.key] || ""
@@ -182,7 +196,7 @@ Popup {
                 // ----- data -----
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 12
+                    spacing: Theme.px(12)
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2

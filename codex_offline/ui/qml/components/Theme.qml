@@ -22,20 +22,25 @@ QtObject {
     readonly property color cyanHover: "#117A8B"
     readonly property color warning: "#E6A23C"
 
-    readonly property int pagePad: 18
-    readonly property int radius: 14
-    readonly property int radiusSmall: 10
-    readonly property int controlHeight: 36
+    // Everything grows and shrinks with the window: Main.qml sets the scale, and every size goes through px().
+    property real scale: 1
+    function px(size) { return Math.round(size * scale) }
+
+    readonly property int pagePad: px(18)
+    readonly property int radius: px(14)
+    readonly property int radiusSmall: px(10)
+    readonly property int controlHeight: px(36)
+    readonly property int column: px(1000)      // longer lines are hard to read on a wide screen
 
     // Segoe UI for Latin text; Windows falls back to Leelawadee UI for Thai.
     readonly property var fontFamilies: ["Segoe UI", "Leelawadee UI", "Tahoma"]
     readonly property string fontFamily: "Segoe UI"
     readonly property string monoFamily: "Consolas"
-    readonly property int titleSize: 24
-    readonly property int sectionSize: 16
-    readonly property int boldSize: 14
-    readonly property int bodySize: 13
-    readonly property int smallSize: 12
+    readonly property int titleSize: px(24)
+    readonly property int sectionSize: px(16)
+    readonly property int boldSize: px(14)
+    readonly property int bodySize: px(13)
+    readonly property int smallSize: px(12)
 
     function styleColor(style) {
         switch (style) {

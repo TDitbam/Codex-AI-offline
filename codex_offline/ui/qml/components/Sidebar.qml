@@ -17,13 +17,13 @@ Rectangle {
     component Heading: Text {
         color: Theme.muted
         font.bold: true
-        font.pixelSize: 11
+        font.pixelSize: Theme.px(11)
     }
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 12
-        spacing: 8
+        anchors.margins: Theme.px(12)
+        spacing: Theme.px(8)
 
         Text { text: "Codex AI Offline"; color: Theme.text; font.bold: true; font.pixelSize: Theme.sectionSize }
         Repeater {
@@ -43,7 +43,7 @@ Rectangle {
                 ToolTip.text: modelData.about
             }
         }
-        Heading { visible: !side.talk; text: "โปรเจกต์"; Layout.topMargin: 6 }
+        Heading { visible: !side.talk; text: "โปรเจกต์"; Layout.topMargin: Theme.px(6) }
         AppButton {
             objectName: "folderButton"
             visible: !side.talk
@@ -59,9 +59,9 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.topMargin: 6
+            Layout.topMargin: Theme.px(6)
             Heading { text: "แชท"; Layout.fillWidth: true }
-            AppButton { implicitHeight: 26; kind: "ghost"; label: "+ แชทใหม่"; font.pixelSize: Theme.smallSize
+            AppButton { implicitHeight: Theme.px(26); kind: "ghost"; label: "+ แชทใหม่"; font.pixelSize: Theme.smallSize
                         enabled: !side.s.busy && !!side.s.workspace; onClicked: Backend.newChat() }
         }
         ListView {
@@ -77,8 +77,8 @@ Rectangle {
                 required property string title
                 property bool sure: false
                 width: ListView.view.width
-                height: 30
-                radius: 6
+                height: Theme.px(30)
+                radius: Theme.px(6)
                 color: id === side.s.session ? Theme.surfaceHover : over.hovered ? Theme.surfaceAlt : "transparent"
                 HoverHandler { id: over; onHoveredChanged: if (!hovered) chat.sure = false }
                 TapHandler { onTapped: Backend.openSession(chat.id) }
@@ -89,8 +89,8 @@ Rectangle {
                     AppMenuItem { text: "ลบถาวร"; danger: true; enabled: !side.s.busy || chat.id !== side.s.session; onTriggered: Backend.deleteSession(chat.id) }
                 }
                 Text {
-                    x: 8
-                    width: parent.width - 16 - (remove.visible ? remove.width : 0)
+                    x: Theme.px(8)
+                    width: parent.width - Theme.px(16) - (remove.visible ? remove.width : 0)
                     height: parent.height
                     text: chat.title
                     textFormat: Text.PlainText
@@ -104,8 +104,8 @@ Rectangle {
                     visible: !side.s.busy || chat.id !== side.s.session     // not the one the AI writes in
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    implicitWidth: contentItem.implicitWidth + 16
-                    implicitHeight: 24
+                    implicitWidth: contentItem.implicitWidth + Theme.px(16)
+                    implicitHeight: Theme.px(24)
                     font.pixelSize: Theme.smallSize
                     kind: chat.sure ? "danger" : "ghost"
                     label: chat.sure ? "ลบถาวร" : "ลบ"
@@ -119,9 +119,9 @@ Rectangle {
         RowLayout {
             visible: !side.talk
             Layout.fillWidth: true
-            Layout.topMargin: 6
+            Layout.topMargin: Theme.px(6)
             Heading { text: "ไฟล์"; Layout.fillWidth: true }
-            AppButton { implicitHeight: 26; kind: "ghost"; label: "รีเฟรช"; font.pixelSize: Theme.smallSize
+            AppButton { implicitHeight: Theme.px(26); kind: "ghost"; label: "รีเฟรช"; font.pixelSize: Theme.smallSize
                         enabled: !!side.s.workspace; onClicked: Backend.refreshFiles() }
         }
         ListView {
@@ -140,8 +140,8 @@ Rectangle {
                 required property bool folder
                 required property bool open
                 width: ListView.view.width
-                height: 26
-                radius: 6
+                height: Theme.px(26)
+                radius: Theme.px(6)
                 color: path === side.s.file ? Theme.surfaceHover : hover.hovered ? Theme.surfaceAlt : "transparent"
                 HoverHandler { id: hover }
                 TapHandler { onTapped: file.folder ? Backend.toggleFolder(file.path) : side.openFile(file.path) }
@@ -153,8 +153,8 @@ Rectangle {
                     AppMenuItem { text: "คัดลอกชื่อในโปรเจกต์"; onTriggered: Backend.copy(file.path) }
                 }
                 Text {
-                    x: 6 + file.depth * 14
-                    width: parent.width - x - 6
+                    x: Theme.px(6) + file.depth * Theme.px(14)
+                    width: parent.width - x - Theme.px(6)
                     height: parent.height
                     text: (file.folder ? (file.open ? "▾ " : "▸ ") : "   ") + file.name
                     textFormat: Text.PlainText
@@ -176,7 +176,7 @@ Rectangle {
                 font.pixelSize: Theme.smallSize
                 elide: Text.ElideRight
             }
-            AppButton { objectName: "settingsButton"; implicitHeight: 30; kind: side.s.update === "new" ? "success" : "neutral"; label: "ตั้งค่า"; onClicked: side.settings() }
+            AppButton { objectName: "settingsButton"; implicitHeight: Theme.px(30); kind: side.s.update === "new" ? "success" : "neutral"; label: "ตั้งค่า"; onClicked: side.settings() }
         }
     }
 }

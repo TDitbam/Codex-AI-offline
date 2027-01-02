@@ -9,12 +9,19 @@ ApplicationWindow {
     id: root
     readonly property var s: Backend.state
     title: (s.mode !== "chat" && s.project_name ? s.project_name + " - " : "") + "Codex AI Offline" + (s.is_admin ? " (Admin)" : "")
-    width: 1360
-    height: 860
-    minimumWidth: 900
-    minimumHeight: 600
+    width: Math.min(1360, Screen.desktopAvailableWidth * 0.92)
+    height: Math.min(860, Screen.desktopAvailableHeight * 0.92)
+    minimumWidth: 720
+    minimumHeight: 480
     visible: true
     color: Theme.appBg
+
+    // The user's own size, or one that fits the window: less than in proportion, or a large screen would only show large letters.
+    readonly property real fit: Math.pow(Math.min(width / 1360, height / 820), 0.7)
+    Binding { target: Theme; property: "scale"; value: root.s.ui_scale > 0 ? root.s.ui_scale / 100 : Math.round(Math.max(0.85, Math.min(root.fit, 2.2)) * 20) / 20 }
+    // Too narrow for both: the sidebar comes with a button.
+    readonly property bool narrow: width < Theme.px(880)
+    property bool sideOpen: false
 
     // Runs ``action`` now, or after the user gave up the unsaved text in the editor.
     property var pending: null
@@ -47,13 +54,13 @@ ApplicationWindow {
         id: unsaved
         anchors.centerIn: parent
         modal: true
-        padding: 20
+        padding: Theme.px(20)
         background: Rectangle { color: Theme.surface; radius: Theme.radius; border.color: Theme.border }
         contentItem: ColumnLayout {
-            spacing: 16
+            spacing: Theme.px(16)
             Text { text: "ไฟล์ " + root.s.file + " ยังไม่ได้บันทึก"; textFormat: Text.PlainText; color: Theme.text; font.pixelSize: Theme.sectionSize }
             RowLayout {
-                spacing: 8
+                spacing: Theme.px(8)
                 AppButton { label: "กลับไปแก้ต่อ"; onClicked: { unsaved.close(); Backend.stay() } }
                 AppButton { kind: "danger"; label: "ทิ้งที่แก้ไว้"; onClicked: { unsaved.close(); root.pending() } }
             }
@@ -62,29 +69,31 @@ ApplicationWindow {
 
     SplitView {
         anchors.fill: parent
-        handle: Rectangle { implicitWidth: 4; color: SplitHandle.hovered ? Theme.accent : Theme.border }
+        handle: Rectangle { implicitWidth: Theme.px(4); color: SplitHandle.hovered ? Theme.accent : Theme.border }
 
         Sidebar {
-            SplitView.preferredWidth: 250
-            SplitView.minimumWidth: 180
+            SplitView.preferredWidth: Theme.px(250)
+            SplitView.minimumWidth: Theme.px(180)
+            visible: !root.narrow || root.sideOpen
             onSettings: settings.open()
-            onMode: function(mode) { root.leaveFile(function() { Backend.setMode(mode) }) }
+            onMode: function(mode) { root.leaveFile(function() { Backend.setMode(mode); root.sideOpen = false }) }
             onPickFolder: root.leaveFile(function() { folderDialog.open() })
-            onOpenFile: function(path) { root.leaveFile(function() { Backend.openFile(path) }) }
+            onOpenFile: function(path) { root.leaveFile(function() { Backend.openFile(path); root.sideOpen = false }) }
         }
 
         ColumnLayout {
             SplitView.fillWidth: true
-            SplitView.minimumWidth: 420
+            SplitView.minimumWidth: Theme.px(root.narrow ? 340 : 420)
             spacing: 0
 
             // ----- top bar -----
             Flow {
                 Layout.fillWidth: true
-                Layout.margins: 12
-                spacing: 10
+                Layout.margins: Theme.px(12)
+                spacing: Theme.px(10)
+                AppButton { objectName: "sideButton"; visible: root.narrow; implicitWidth: Theme.px(44); kind: root.sideOpen ? "primary" : "neutral"; label: "≡"; onClicked: root.sideOpen = !root.sideOpen; Accessible.name: "เมนู" }
                 AppComboBox {
-                    width: 190
+                    width: Theme.px(190)
                     items: root.s.models.length ? root.s.models : [root.s.model || "ไม่มีโมเดล"]
                     currentKey: root.s.model
                     enabled: root.s.models.length > 0 && !root.s.busy
@@ -119,9 +128,9 @@ ApplicationWindow {
                     objectName: "chatList"
                     property bool follow: true      // stay at the end while text arrives
                     anchors.fill: parent
-                    anchors.margins: 16
+                    anchors.margins: Theme.px(16)
                     clip: true
-                    spacing: 12
+                    spacing: Theme.px(12)
                     cacheBuffer: 2000
                     model: Backend.messages
                     boundsBehavior: Flickable.StopAtBounds
@@ -129,20 +138,23 @@ ApplicationWindow {
                     onMovementEnded: follow = atYEnd
                     onContentHeightChanged: if (follow) Qt.callLater(positionViewAtEnd)
                     onHeightChanged: if (follow) Qt.callLater(positionViewAtEnd)
-                    delegate: Message { width: ListView.view.width - 12 }
+                    delegate: Message {
+                        width: Math.min(ListView.view.width - Theme.px(12), Theme.column)
+                        anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
+                    }
                 }
                 Connections { target: Backend.messages; function onModelReset() { chat.follow = true; Qt.callLater(chat.positionViewAtEnd) } }
                 Column {
                     anchors.centerIn: parent
-                    width: Math.min(parent.width - 60, 460)
-                    spacing: 14
+                    width: Math.min(parent.width - Theme.px(60), Theme.px(460))
+                    spacing: Theme.px(14)
                     visible: chat.count === 0
                     Text {
                         width: parent.width
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
                         color: Theme.text
-                        font.pixelSize: 20
+                        font.pixelSize: Theme.px(20)
                         text: root.talk ? "คุยเรื่องอะไรดี" : !root.s.workspace ? "เลือกโฟลเดอร์โปรเจกต์ก่อน" : root.s.mode === "code" ? "อยากให้แก้หรือเขียนอะไร" : "อยากได้อะไรตอนตื่นมา"
                     }
                     Text {
@@ -163,27 +175,29 @@ ApplicationWindow {
                 }
             }
 
-            OpencodeCard { Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 8 }
-            NightPanel { visible: root.s.mode === "night"; Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 2 }
+            OpencodeCard { Layout.fillWidth: true; Layout.maximumWidth: Theme.column; Layout.alignment: Qt.AlignHCenter; Layout.leftMargin: Theme.px(16); Layout.rightMargin: Theme.px(16); Layout.bottomMargin: Theme.px(8) }
+            NightPanel { visible: root.s.mode === "night"; windowHeight: root.height; Layout.fillWidth: true; Layout.maximumWidth: Theme.column; Layout.alignment: Qt.AlignHCenter; Layout.leftMargin: Theme.px(16); Layout.rightMargin: Theme.px(16); Layout.bottomMargin: 2 }
 
             // ----- question -----
             RowLayout {
                 visible: root.s.images.length > 0
-                Layout.leftMargin: 18
-                Layout.bottomMargin: 6
-                spacing: 8
+                Layout.leftMargin: Theme.px(18)
+                Layout.bottomMargin: Theme.px(6)
+                spacing: Theme.px(8)
                 Text { text: "แนบรูป " + root.s.images.length + " รูป"; color: root.s.can_see ? Theme.text : Theme.warning }
-                AppButton { implicitHeight: 26; kind: "ghost"; label: "เอาออก"; font.pixelSize: Theme.smallSize; onClicked: Backend.clearImages() }
+                AppButton { implicitHeight: Theme.px(26); kind: "ghost"; label: "เอาออก"; font.pixelSize: Theme.smallSize; onClicked: Backend.clearImages() }
             }
             RowLayout {
                 visible: root.s.mode !== "night"
                 Layout.fillWidth: true
-                Layout.leftMargin: 16
-                Layout.rightMargin: 16
-                spacing: 8
+                Layout.maximumWidth: Theme.column
+                Layout.alignment: Qt.AlignHCenter
+                Layout.leftMargin: Theme.px(16)
+                Layout.rightMargin: Theme.px(16)
+                spacing: Theme.px(8)
                 AppButton {
                     Layout.alignment: Qt.AlignBottom
-                    implicitHeight: 44
+                    implicitHeight: Theme.px(44)
                     visible: root.talk
                     kind: "neutral"
                     label: "แนบรูป"
@@ -195,13 +209,13 @@ ApplicationWindow {
                 }
                 ScrollView {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Math.min(Math.max(input.implicitHeight, 44), 180)
-                    background: Rectangle { color: Theme.input; radius: 10; border.color: input.activeFocus ? Theme.accent : Theme.border }
+                    Layout.preferredHeight: Math.min(Math.max(input.implicitHeight, Theme.px(44)), Theme.px(180))
+                    background: Rectangle { color: Theme.input; radius: Theme.px(10); border.color: input.activeFocus ? Theme.accent : Theme.border }
                     TextArea {
                         id: input
                         ContextMenu.menu: TextMenu { target: input; pasteFirst: Backend.pasteImage }
                         objectName: "questionInput"
-                        padding: 12
+                        padding: Theme.px(12)
                         focus: true
                         enabled: !!root.s.workspace
                         placeholderText: root.talk ? "พิมพ์ข้อความ  (Enter ส่ง, Shift+Enter ขึ้นบรรทัดใหม่)" : "พิมพ์งานที่อยากให้ทำ  (Enter ส่ง, Shift+Enter ขึ้นบรรทัดใหม่)"
@@ -224,8 +238,8 @@ ApplicationWindow {
                 AppButton {
                     objectName: "sendButton"
                     Layout.alignment: Qt.AlignBottom
-                    implicitHeight: 44
-                    implicitWidth: 80
+                    implicitHeight: Theme.px(44)
+                    implicitWidth: Theme.px(80)
                     kind: root.s.busy ? "danger" : "primary"
                     label: root.s.busy ? "หยุด" : "ส่ง"
                     enabled: root.s.busy || (!!root.s.workspace && (input.text.trim().length > 0 || root.s.images.length > 0))
@@ -234,10 +248,10 @@ ApplicationWindow {
             }
             RowLayout {
                 Layout.fillWidth: true
-                Layout.leftMargin: 18
-                Layout.rightMargin: 18
-                Layout.topMargin: 6
-                Layout.bottomMargin: 10
+                Layout.leftMargin: Theme.px(18)
+                Layout.rightMargin: Theme.px(18)
+                Layout.topMargin: Theme.px(6)
+                Layout.bottomMargin: Theme.px(10)
                 Text { Layout.fillWidth: true; text: root.s.status; textFormat: Text.PlainText; elide: Text.ElideRight
                        color: root.s.online ? Theme.muted : Theme.warning; font.pixelSize: Theme.smallSize }
                 Text { text: root.s.stats; color: Theme.muted; font.pixelSize: Theme.smallSize }
@@ -247,8 +261,8 @@ ApplicationWindow {
         Editor {
             id: editor
             visible: !!root.s.file
-            SplitView.preferredWidth: 480
-            SplitView.minimumWidth: 280
+            SplitView.preferredWidth: Theme.px(480)
+            SplitView.minimumWidth: Theme.px(280)
             onCloseRequested: root.leaveFile(function() { Backend.closeFile() })
             onReloadRequested: root.leaveFile(function() { Backend.openFile(root.s.file) })
         }

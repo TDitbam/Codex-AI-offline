@@ -17,7 +17,10 @@ Rectangle {
     onSavedGoalChanged: goal.text = savedGoal
     onSavedStartChanged: start.text = savedStart
     Component.onCompleted: { goal.text = savedGoal; start.text = savedStart }
-    implicitHeight: body.implicitHeight + 28
+    // The chat above must stay readable: a part of the window at most, the rest scrolls.
+    property real windowHeight: 860
+    property bool more: false
+    implicitHeight: Math.min(body.implicitHeight + Theme.px(28), windowHeight * 0.6)
     radius: Theme.radius
     color: Theme.surface
     border.color: Theme.border
@@ -32,29 +35,39 @@ Rectangle {
         color: Theme.text
         selectByMouse: true
         selectionColor: Theme.accentHover
-        background: Rectangle { color: Theme.input; radius: 8; border.color: parent.activeFocus ? Theme.accent : Theme.border }
+        background: Rectangle { color: Theme.input; radius: Theme.px(8); border.color: parent.activeFocus ? Theme.accent : Theme.border }
     }
+
+    Flickable {
+        id: flick
+        anchors.fill: parent
+        anchors.margins: Theme.px(14)
+        contentWidth: width
+        contentHeight: body.implicitHeight
+        interactive: contentHeight > height + 1
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar { policy: flick.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
 
     ColumnLayout {
         id: body
-        x: 14; y: 14
-        width: parent.width - 28
-        spacing: 8
+        width: flick.width - (flick.interactive ? Theme.px(12) : 0)
+        spacing: Theme.px(8)
 
         // ----- what the owner wants -----
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: Theme.px(8)
             ScrollView {
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(Math.max(goal.implicitHeight, 44), 110)
-                background: Rectangle { color: Theme.input; radius: 10; border.color: goal.activeFocus ? Theme.accent : Theme.border }
+                Layout.preferredHeight: Math.min(Math.max(goal.implicitHeight, Theme.px(44)), Theme.px(110))
+                background: Rectangle { color: Theme.input; radius: Theme.px(10); border.color: goal.activeFocus ? Theme.accent : Theme.border }
                 TextArea {
                     id: goal
                     ContextMenu.menu: TextMenu { target: goal }
                     objectName: "goalText"
                     enabled: panel.idle && !!panel.s.workspace
-                    padding: 12
+                    padding: Theme.px(12)
                     placeholderText: "อยากได้อะไร บอกให้เห็นภาพ เช่น เครื่องคิดเลขมีหน้าต่าง มีปุ่ม 0-9 + - * / กด 1+1 แล้วต้องได้ 2"
                     placeholderTextColor: "#6B7482"
                     textFormat: TextEdit.PlainText
@@ -68,7 +81,7 @@ Rectangle {
             AppButton {
                 objectName: "planButton"
                 Layout.alignment: Qt.AlignBottom
-                implicitHeight: 44
+                implicitHeight: Theme.px(44)
                 kind: panel.steps.length ? "neutral" : "primary"
                 label: panel.steps.length ? "แตกงานใหม่" : "1. แตกงาน"
                 enabled: panel.idle && !panel.s.busy && goal.text.trim().length > 0
@@ -85,9 +98,9 @@ Rectangle {
             objectName: "stepList"
             visible: count > 0
             Layout.fillWidth: true
-            implicitHeight: Math.min(contentHeight, 210)
+            implicitHeight: Math.min(contentHeight, Math.max(Theme.px(84), panel.windowHeight * 0.22))
             clip: true
-            spacing: 6
+            spacing: Theme.px(6)
             model: panel.steps
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
@@ -95,11 +108,11 @@ Rectangle {
                 id: row
                 required property var modelData
                 required property int index
-                width: ListView.view.width - 14
-                spacing: 8
+                width: ListView.view.width - Theme.px(14)
+                spacing: Theme.px(8)
                 Text {
                     readonly property var names: ({ waiting: "รอ", doing: "กำลังทำ", done: "เสร็จ", failed: "ไม่สำเร็จ" })
-                    Layout.preferredWidth: 62
+                    Layout.preferredWidth: Theme.px(62)
                     Layout.alignment: Qt.AlignTop
                     text: names[row.modelData.state]
                     font.pixelSize: Theme.smallSize
@@ -111,15 +124,15 @@ Rectangle {
                     Text { Layout.fillWidth: true; text: (row.index + 1) + ". " + (row.modelData.own ? "[AI คิดเอง] " : "") + row.modelData.text; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Theme.text }
                     Note { visible: text.length > 0; text: row.modelData.note ? "→ " + row.modelData.note : row.modelData.check ? "เช็กว่า: " + row.modelData.check : "" }
                 }
-                AppButton { Layout.alignment: Qt.AlignTop; implicitHeight: 24; implicitWidth: 74; kind: "ghost"; label: "ทำอีกครั้ง"; font.pixelSize: Theme.smallSize
+                AppButton { Layout.alignment: Qt.AlignTop; implicitHeight: Theme.px(24); implicitWidth: Theme.px(74); kind: "ghost"; label: "ทำอีกครั้ง"; font.pixelSize: Theme.smallSize
                             visible: row.modelData.state === "failed"; enabled: panel.idle; onClicked: Backend.againStep(row.modelData.id) }
-                AppButton { Layout.alignment: Qt.AlignTop; implicitHeight: 24; implicitWidth: 44; kind: "ghost"; label: "ลบ"; font.pixelSize: Theme.smallSize
+                AppButton { Layout.alignment: Qt.AlignTop; implicitHeight: Theme.px(24); implicitWidth: Theme.px(44); kind: "ghost"; label: "ลบ"; font.pixelSize: Theme.smallSize
                             visible: row.modelData.state !== "doing" && panel.s.night !== "planning"; onClicked: Backend.removeStep(row.modelData.id) }
             }
         }
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: Theme.px(8)
             Field { id: step; objectName: "stepText"; enabled: !!panel.s.workspace && panel.s.night !== "planning"; placeholderText: "เพิ่มงานเอง ทีละข้อ (เพิ่มระหว่างทำได้)"; onAccepted: add.clicked() }
             AppButton { id: add; objectName: "stepAdd"; kind: "neutral"; label: "เพิ่ม"; enabled: step.text.trim().length > 0 && step.enabled; onClicked: if (Backend.addStep(step.text)) step.clear() }
             AppButton {
@@ -131,19 +144,24 @@ Rectangle {
                 onClicked: panel.idle ? Backend.startNight() : Backend.finishNight()
             }
             AppButton { objectName: "nightStop"; visible: !panel.idle; kind: "danger"; label: "หยุดทันที"; onClicked: Backend.stop() }
+            AppButton { objectName: "moreButton"; kind: "ghost"; label: panel.more ? "ตัวเลือก ▴" : "ตัวเลือก ▾"; onClicked: panel.more = !panel.more }
         }
 
+        ColumnLayout {
+        visible: panel.more
+        Layout.fillWidth: true
+        spacing: Theme.px(8)
         AppSwitch { objectName: "goOnSwitch"; label: "ทำครบแล้วให้ AI คิดงานต่อเอง จนกว่าจะกดหยุด"; checked: panel.s.go_on; onToggled: Backend.setSetting("go_on", checked) }
 
         AppSwitch { objectName: "pushSwitch"; label: "push งานของคุณขึ้น GitHub ก่อนให้ AI เริ่ม"; checked: panel.s.push_first; enabled: panel.idle; onToggled: Backend.setSetting("push_first", checked) }
         Note { text: "งานที่ยังไม่ได้ commit โปรแกรม commit ให้เองเสมอ งานของ AI ไม่ถูก push" }
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: Theme.px(8)
             Text { text: "ผิดปกติครบ 3 รอบ ให้ตัวนี้รับช่วง"; color: Theme.text }
             AppComboBox {
                 objectName: "helperBox"
-                Layout.preferredWidth: 200
+                Layout.preferredWidth: Theme.px(200)
                 items: [{ key: "", label: "ไม่ใช้ตัวช่วย" }].concat(panel.s.models.filter(function(name) { return name !== panel.s.model }).map(function(name) { return { key: name, label: name } }))
                 currentKey: panel.s.helper
                 enabled: panel.idle && !panel.s.busy
@@ -155,12 +173,14 @@ Rectangle {
         // ----- how the app checks the work -----
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: Theme.px(8)
             Text { text: "เปิดโปรแกรมด้วย"; color: Theme.muted; font.pixelSize: Theme.smallSize }
-            Field { id: start; objectName: "startCommand"; implicitHeight: 30; enabled: panel.idle; font.family: Theme.monoFamily; font.pixelSize: Theme.smallSize
+            Field { id: start; objectName: "startCommand"; implicitHeight: Theme.px(30); enabled: panel.idle; font.family: Theme.monoFamily; font.pixelSize: Theme.smallSize
                     placeholderText: panel.s.start_guess || "หาให้เอง"; onEditingFinished: Backend.setStart(start.text) }
         }
+        }
         Text { objectName: "nightNote"; visible: text.length > 0; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.warning; text: panel.s.night_note; textFormat: Text.PlainText }
-        Note { text: (panel.s.is_admin ? "ตอนนี้มีสิทธิ์ admin โค้ดที่ AI เขียนจะรันด้วยสิทธิ์นี้ " : "") + "AI แก้ไฟล์และรันคำสั่งเองโดยไม่ถาม ลองเปิดโปรแกรมของคุณหลังทุกขั้น (ไม่รันเทสต์) ผิดซ้ำ 2 รอบจะหาสาเหตุและวิธีแก้ก่อน ขั้นที่ไม่ผ่านจะถูกย้อน " + (panel.s.go_on ? "ครบรายการแล้ว AI จะคิดงานต่อเอง" : "ครบแล้วหยุดเอง") + " อย่าแก้ไฟล์ในโปรเจกต์นี้ระหว่างทำ และอย่าพับจอโน้ตบุ๊ก" }
+        Note { visible: panel.more || panel.windowHeight > Theme.px(720); text: (panel.s.is_admin ? "ตอนนี้มีสิทธิ์ admin โค้ดที่ AI เขียนจะรันด้วยสิทธิ์นี้ " : "") + "AI แก้ไฟล์และรันคำสั่งเองโดยไม่ถาม ลองเปิดโปรแกรมของคุณหลังทุกขั้น (ไม่รันเทสต์) ผิดซ้ำ 2 รอบจะหาสาเหตุและวิธีแก้ก่อน ขั้นที่ไม่ผ่านจะถูกย้อน " + (panel.s.go_on ? "ครบรายการแล้ว AI จะคิดงานต่อเอง" : "ครบแล้วหยุดเอง") + " อย่าแก้ไฟล์ในโปรเจกต์นี้ระหว่างทำ และอย่าพับจอโน้ตบุ๊ก" }
+    }
     }
 }

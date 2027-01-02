@@ -98,7 +98,7 @@ class Backend(QObject, AppPart, PicturePart, ProjectPart, ChatPart, NightPart):
             "opencode": "missing", "opencode_percent": 0, "opencode_note": "",      # missing | loading | ready
             "draw": "missing", "draw_percent": 0, "draw_note": "", "draw_size": "", "can_draw": False,     # as opencode
             "go_on": settings["go_on"], "push_first": settings["push_first"], "night": "off", "night_note": "", "goal": "", "steps": [], "start_command": "", "start_guess": "",     # off | planning | on | ending
-            "to_tray": settings["to_tray"], "notify": settings["notify"], "tray": False, "keys": {}, "keys_refused": [],
+            "ui_scale": settings["ui_scale"], "to_tray": settings["to_tray"], "notify": settings["notify"], "tray": False, "keys": {}, "keys_refused": [],
             "url": settings["url"], "url_note": "", "data_folder": str(self.store.folder),
             "update": "", "update_note": "", "update_auto": settings["update_auto"],     # "" | checking | new | latest | error
         }
@@ -219,6 +219,8 @@ class Backend(QObject, AppPart, PicturePart, ProjectPart, ChatPart, NightPart):
             return
         if key == "num_ctx":
             value = int(value)
+        elif key == "ui_scale":
+            value = min(max(int(value), 80), 250) if int(value) else 0
         elif key == "free" and self._state["busy"]:
             return
         elif key in ("think", "web", "free", "go_on", "push_first", "update_auto", "to_tray", "notify"):

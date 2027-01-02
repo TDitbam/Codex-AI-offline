@@ -18,17 +18,17 @@ AppButton {
     onClicked: wasOpen ? panel.close() : panel.open()
 
     component Heading: Text { Layout.fillWidth: true; color: Theme.text; font.bold: true }
-    component Line: Rectangle { Layout.fillWidth: true; Layout.topMargin: 6; Layout.bottomMargin: 6; implicitHeight: 1; color: Theme.border }
+    component Line: Rectangle { Layout.fillWidth: true; Layout.topMargin: Theme.px(6); Layout.bottomMargin: Theme.px(6); implicitHeight: 1; color: Theme.border }
     component Note: Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: Theme.smallSize }
 
     Popup {
         id: panel
         objectName: "projectPanel"
-        y: button.height + 6
-        width: 440
-        margins: 8
-        height: Math.min(implicitHeight, (button.Window.window ? button.Window.window.height : 800) - 16)
-        padding: 16
+        y: button.height + Theme.px(6)
+        width: Theme.px(440)
+        margins: Theme.px(8)
+        height: Math.min(implicitHeight, (button.Window.window ? button.Window.window.height : Theme.px(800)) - Theme.px(16))
+        padding: Theme.px(16)
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         background: Rectangle { color: Theme.surface; border.color: Theme.border; radius: Theme.radius }
         onAboutToShow: Backend.refreshProject()
@@ -41,7 +41,7 @@ AppButton {
           ColumnLayout {
             id: body
             width: parent.width
-            spacing: 8
+            spacing: Theme.px(8)
             Heading { text: "ไฟล์กติกา" }
             Note {
                 text: button.s.rules ? "AI อ่าน " + button.s.rules + " ทุกครั้งก่อนทำงาน"
@@ -49,7 +49,7 @@ AppButton {
             }
             AppButton {
                 Layout.fillWidth: true
-                implicitHeight: 32
+                implicitHeight: Theme.px(32)
                 kind: "neutral"
                 label: button.s.rules ? "เปิดไฟล์กติกา" : "สร้างไฟล์กติกา"
                 onClicked: { panel.close(); button.openRules() }
@@ -63,7 +63,7 @@ AppButton {
                 onToggled: Backend.setLog(checked)
             }
             Note { text: "ปิดรหัสและข้อมูลส่วนตัวที่รู้จักให้อัตโนมัติ แต่ควรอ่านทวนก่อนอัปโหลด GitHub ผลของโหมด 24 ชม. อยู่ใน ai-log/LOOP.md เสมอ" }
-            AppButton { Layout.fillWidth: true; implicitHeight: 32; kind: "neutral"; label: "เปิดบันทึกล่าสุด"; enabled: !!button.s.log_file; onClicked: { panel.close(); button.openLog() } }
+            AppButton { Layout.fillWidth: true; implicitHeight: Theme.px(32); kind: "neutral"; label: "เปิดบันทึกล่าสุด"; enabled: !!button.s.log_file; onClicked: { panel.close(); button.openLog() } }
           }
         }
     }

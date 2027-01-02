@@ -7,20 +7,20 @@ Switch {
     text: label
     font.family: Theme.fontFamily
     font.pixelSize: Theme.bodySize
-    spacing: 10
+    spacing: Theme.px(10)
     indicator: Rectangle {
-        implicitWidth: 40
-        implicitHeight: 20
+        implicitWidth: Theme.px(40)
+        implicitHeight: Theme.px(20)
         x: control.leftPadding
         y: (control.height - height) / 2
-        radius: 10
+        radius: Theme.px(10)
         color: control.checked ? Theme.accent : Theme.surfaceHover
         opacity: control.enabled ? 1 : 0.45
         border.color: control.checked ? Theme.accent : Theme.border
         Rectangle {
-            width: 14; height: 14; radius: 7
-            y: 3
-            x: control.checked ? parent.width - width - 3 : 3
+            width: Theme.px(14); height: Theme.px(14); radius: Theme.px(7)
+            y: Theme.px(3)
+            x: control.checked ? parent.width - width - Theme.px(3) : Theme.px(3)
             color: Theme.text
             Behavior on x { NumberAnimation { duration: 120 } }
         }

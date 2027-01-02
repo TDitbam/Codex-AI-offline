@@ -28,15 +28,15 @@ Item {
             Rectangle {
                 id: bubble
                 anchors.right: parent.right
-                width: body.width + 28
-                height: body.implicitHeight + 20
+                width: body.width + Theme.px(28)
+                height: body.implicitHeight + Theme.px(20)
                 radius: Theme.radiusSmall
                 color: Theme.accentHover
                 TextEdit {
                     id: body
                     ContextMenu.menu: TextMenu { target: body; whole: row.text }
-                    x: 14; y: 10
-                    width: Math.min(implicitWidth, row.width * 0.8 - 28)
+                    x: Theme.px(14); y: Theme.px(10)
+                    width: Math.min(implicitWidth, row.width * 0.8 - Theme.px(28))
                     text: row.text
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.Wrap
@@ -53,7 +53,7 @@ Item {
     Component {
         id: answer
         Column {
-            spacing: 8
+            spacing: Theme.px(8)
             Text {
                 visible: row.thinking.length > 0
                 text: (row.expanded ? "▾" : "▸") + " ความคิดของ AI"
@@ -108,7 +108,7 @@ Item {
     Component {
         id: picture
         Column {
-            spacing: 6
+            spacing: Theme.px(6)
             Image {
                 id: image
                 objectName: "picture"
@@ -116,8 +116,8 @@ Item {
                 asynchronous: true
                 fillMode: Image.PreserveAspectFit
                 sourceSize.width: 1024
-                width: Math.min(row.width, 480)
-                height: status === Image.Ready ? width * implicitHeight / Math.max(implicitWidth, 1) : 120
+                width: Math.min(row.width, Theme.px(480))
+                height: status === Image.Ready ? width * implicitHeight / Math.max(implicitWidth, 1) : Theme.px(120)
                 TapHandler { onTapped: Backend.openPicture(row.detail) }
                 ContextMenu.menu: AppMenu {
                     AppMenuItem { text: "เปิดภาพ"; onTriggered: Backend.openPicture(row.detail) }
@@ -128,7 +128,7 @@ Item {
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 Accessible.name: row.text
             }
-            Text { width: Math.min(row.width, 480); text: image.status === Image.Error ? "เปิดภาพไม่ได้ ไฟล์อาจถูกย้ายหรือลบ" : row.text
+            Text { width: Math.min(row.width, Theme.px(480)); text: image.status === Image.Error ? "เปิดภาพไม่ได้ ไฟล์อาจถูกย้ายหรือลบ" : row.text
                    textFormat: Text.PlainText; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; color: Theme.muted; font.pixelSize: Theme.smallSize }
         }
     }
@@ -138,16 +138,16 @@ Item {
         Rectangle {
             id: box
             readonly property color tone: row.role === "notice" ? Theme.warning : row.ok ? Theme.success : Theme.danger
-            height: content.implicitHeight + 16
-            radius: 8
+            height: content.implicitHeight + Theme.px(16)
+            radius: Theme.px(8)
             color: Theme.surface
             border.color: row.expanded ? Theme.border : "transparent"
-            Rectangle { width: 3; height: parent.height - 12; x: 0; y: 6; radius: 2; color: box.tone }
+            Rectangle { width: Theme.px(3); height: parent.height - Theme.px(12); x: 0; y: Theme.px(6); radius: 2; color: box.tone }
             Column {
                 id: content
-                x: 14; y: 8
-                width: parent.width - 28
-                spacing: 6
+                x: Theme.px(14); y: Theme.px(8)
+                width: parent.width - Theme.px(28)
+                spacing: Theme.px(6)
                 Text {
                     width: parent.width
                     text: (row.role === "notice" ? "!  " : row.ok ? "✓  " : "✕  ") + (row.role === "notice" ? row.text : row.text.replace(/\n/g, " "))
@@ -162,7 +162,7 @@ Item {
                 ScrollView {
                     visible: row.expanded
                     width: parent.width
-                    height: Math.min(detailText.implicitHeight + 4, 320)
+                    height: Math.min(detailText.implicitHeight + Theme.px(4), Theme.px(320))
                     TextArea {
                         id: detailText
                         ContextMenu.menu: TextMenu { target: detailText; whole: row.detail }

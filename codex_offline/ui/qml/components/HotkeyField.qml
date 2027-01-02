@@ -10,7 +10,7 @@ RowLayout {
     property string error: ""
     property bool refused: false
     readonly property bool capturing: box.activeFocus && box.Window.active
-    spacing: 6
+    spacing: Theme.px(6)
 
     // The keys in use now must reach this field instead of doing their work.
     onCapturingChanged: Backend.setCapturing(capturing)
@@ -20,8 +20,8 @@ RowLayout {
         id: box
         objectName: "key_" + field.action
         Layout.fillWidth: true
-        implicitHeight: 32
-        radius: 8
+        implicitHeight: Theme.px(32)
+        radius: Theme.px(8)
         color: Theme.input
         border.color: field.capturing ? Theme.accent : field.refused ? Theme.danger : Theme.border
         activeFocusOnTab: true
@@ -29,8 +29,8 @@ RowLayout {
         Accessible.name: "คีย์ลัด " + field.hotkey
         Text {
             anchors.fill: parent
-            anchors.leftMargin: 10
-            anchors.rightMargin: 6
+            anchors.leftMargin: Theme.px(10)
+            anchors.rightMargin: Theme.px(6)
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
             text: field.capturing ? "กดคีย์เลย (Esc ยกเลิก)" : field.hotkey || "คลิกแล้วกดคีย์"
@@ -55,5 +55,5 @@ RowLayout {
             }
         }
     }
-    AppButton { visible: field.hotkey !== ""; implicitHeight: 32; implicitWidth: 52; kind: "ghost"; label: "ลบ"; onClicked: field.error = Backend.setKey(field.action, "") }
+    AppButton { visible: field.hotkey !== ""; implicitHeight: Theme.px(32); implicitWidth: Theme.px(52); kind: "ghost"; label: "ลบ"; onClicked: field.error = Backend.setKey(field.action, "") }
 }

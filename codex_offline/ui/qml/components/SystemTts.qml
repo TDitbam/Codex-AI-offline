@@ -16,7 +16,7 @@ AppButton {
     onClicked: wasOpen ? panel.close() : panel.open()
 
     component Heading: Text {
-        Layout.preferredWidth: 84
+        Layout.preferredWidth: Theme.px(84)
         horizontalAlignment: Text.AlignHCenter
         color: Theme.muted
         font.pixelSize: Theme.smallSize
@@ -25,14 +25,14 @@ AppButton {
     Popup {
         id: panel
         objectName: "ttsPanel"
-        y: button.height + 6
-        width: 400
-        margins: 8      // stay inside the window
-        padding: 16
+        y: button.height + Theme.px(6)
+        width: Theme.px(400)
+        margins: Theme.px(8)      // stay inside the window
+        padding: Theme.px(16)
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         background: Rectangle { color: Theme.surface; border.color: Theme.border; radius: Theme.radius }
         contentItem: ColumnLayout {
-            spacing: 8
+            spacing: Theme.px(8)
             RowLayout {
                 Item { Layout.fillWidth: true }
                 Heading { text: "พูดออกลำโพง" }
@@ -46,8 +46,8 @@ AppButton {
                     readonly property bool speaks: button.s.tts_on.indexOf(modelData.key) >= 0
                     Text { Layout.fillWidth: true; text: row.modelData.title; color: Theme.text; elide: Text.ElideRight }
                     Item {
-                        Layout.preferredWidth: 84
-                        implicitHeight: 28
+                        Layout.preferredWidth: Theme.px(84)
+                        implicitHeight: Theme.px(28)
                         AppSwitch {
                             anchors.centerIn: parent
                             objectName: "tts_" + row.modelData.key
@@ -57,8 +57,8 @@ AppButton {
                         }
                     }
                     Item {
-                        Layout.preferredWidth: 84
-                        implicitHeight: 28
+                        Layout.preferredWidth: Theme.px(84)
+                        implicitHeight: Theme.px(28)
                         AppSwitch {
                             anchors.centerIn: parent
                             Accessible.name: row.modelData.title + ": เข้าไมค์"
@@ -72,10 +72,10 @@ AppButton {
             GridLayout {
                 columns: 2
                 uniformCellWidths: true
-                AppButton { Layout.fillWidth: true; implicitHeight: 32; kind: "neutral"; label: "เปิดเสียงทั้งหมด"; onClicked: Backend.setTts("", true, false) }
-                AppButton { Layout.fillWidth: true; implicitHeight: 32; kind: "neutral"; label: "ปิดเสียงทั้งหมด"; onClicked: Backend.setTts("", false, false) }
-                AppButton { Layout.fillWidth: true; implicitHeight: 32; kind: "neutral"; label: "เข้าไมค์ทั้งหมด"; enabled: button.on > 0; onClicked: Backend.setTts("", true, true) }
-                AppButton { Layout.fillWidth: true; implicitHeight: 32; kind: "neutral"; label: "ไม่เข้าไมค์เลย"; onClicked: Backend.setTts("", false, true) }
+                AppButton { Layout.fillWidth: true; implicitHeight: Theme.px(32); kind: "neutral"; label: "เปิดเสียงทั้งหมด"; onClicked: Backend.setTts("", true, false) }
+                AppButton { Layout.fillWidth: true; implicitHeight: Theme.px(32); kind: "neutral"; label: "ปิดเสียงทั้งหมด"; onClicked: Backend.setTts("", false, false) }
+                AppButton { Layout.fillWidth: true; implicitHeight: Theme.px(32); kind: "neutral"; label: "เข้าไมค์ทั้งหมด"; enabled: button.on > 0; onClicked: Backend.setTts("", true, true) }
+                AppButton { Layout.fillWidth: true; implicitHeight: Theme.px(32); kind: "neutral"; label: "ไม่เข้าไมค์เลย"; onClicked: Backend.setTts("", false, true) }
             }
             Text {
                 Layout.fillWidth: true

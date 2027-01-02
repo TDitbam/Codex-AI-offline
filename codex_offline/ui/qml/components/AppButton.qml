@@ -18,7 +18,7 @@ Button {
         : kind === "ghost" ? Theme.surfaceHover : Theme.accentHover
     text: label
     implicitHeight: Theme.controlHeight
-    implicitWidth: Math.max(72, contentItem.implicitWidth + 28)
+    implicitWidth: Math.max(Theme.px(72), contentItem.implicitWidth + Theme.px(28))
     font.family: Theme.fontFamily
     font.pixelSize: Theme.boldSize
     font.bold: true
@@ -34,7 +34,7 @@ Button {
         wrapMode: Text.NoWrap
     }
     background: Rectangle {
-        radius: 8
+        radius: Theme.px(8)
         color: !control.enabled ? Theme.surfaceAlt
             : control.down || control.hovered ? control.hoverColor : control.baseColor
         border.width: control.kind === "ghost" || control.visualFocus ? 1 : 0

@@ -18,14 +18,14 @@ AppButton {
     Popup {
         id: panel
         objectName: "imagePanel"
-        y: button.height + 6
-        width: 400
-        margins: 8
-        padding: 16
+        y: button.height + Theme.px(6)
+        width: Theme.px(400)
+        margins: Theme.px(8)
+        padding: Theme.px(16)
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         background: Rectangle { color: Theme.surface; border.color: Theme.border; radius: Theme.radius }
         contentItem: ColumnLayout {
-            spacing: 10
+            spacing: Theme.px(10)
             Text {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
@@ -39,9 +39,9 @@ AppButton {
             ProgressBar { Layout.fillWidth: true; visible: button.now === "loading"; from: 0; to: 100; value: button.s.draw_percent }
             Text { visible: text.length > 0; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.warning; font.pixelSize: Theme.smallSize
                    text: button.s.draw_note; textFormat: Text.PlainText }
-            AppButton { objectName: "imageGet"; Layout.fillWidth: true; implicitHeight: 34; visible: button.now === "missing"; label: "ดาวน์โหลด"; onClicked: Backend.downloadImages() }
-            AppButton { Layout.fillWidth: true; implicitHeight: 34; visible: button.now === "loading"; kind: "danger"; label: "หยุดดาวน์โหลด"; onClicked: Backend.stopImages() }
-            AppButton { Layout.fillWidth: true; implicitHeight: 34; visible: button.now === "ready"; kind: "neutral"; label: "เปิดโฟลเดอร์ภาพ"; onClicked: Backend.openPicture("") }
+            AppButton { objectName: "imageGet"; Layout.fillWidth: true; implicitHeight: Theme.px(34); visible: button.now === "missing"; label: "ดาวน์โหลด"; onClicked: Backend.downloadImages() }
+            AppButton { Layout.fillWidth: true; implicitHeight: Theme.px(34); visible: button.now === "loading"; kind: "danger"; label: "หยุดดาวน์โหลด"; onClicked: Backend.stopImages() }
+            AppButton { Layout.fillWidth: true; implicitHeight: Theme.px(34); visible: button.now === "ready"; kind: "neutral"; label: "เปิดโฟลเดอร์ภาพ"; onClicked: Backend.openPicture("") }
             Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: Theme.smallSize
                    text: "ภาพเก็บใน Pictures\\Codex AI Offline ตอนสร้างภาพ โปรแกรมพักโมเดลแชทเพื่อคืนแรมการ์ดจอ คำตอบถัดไปจึงเริ่มช้ากว่าปกติ" }
         }
