@@ -32,13 +32,49 @@ class Plan:
         self.goal, self.ready = str(saved.get("goal") or ""), bool(saved.get("ready"))
         self.interrupted = bool(saved.get("working"))      # the app or the PC stopped in the middle of a step
         self._working = self.interrupted
-        self.rounds = saved["rounds"] if type(saved.get("rounds")) is int else 0        # how often the AI thought of more, max 12 rounds
+        def _validate_rounds(value):
+            """Validate and normalize rounds value."""
+            try:
+                value = int(value)
+                return max(0, min(value, 12))  # Ensure between 0 and 12
+            except (ValueError, TypeError):
+                return 0
+
+        def _validate_steps_value(value):
+            """Validate and normalize steps value."""
+            if not isinstance(value, list):
+                return []
+            validated = []
+            for step in value:
+                if isinstance(step, dict) and isinstance(step.get("text"), str):
+                    validated_step = {
+                        "id": str(step.get("id", uuid.uuid4().hex)),
+                        "text": step["text"],
+                        "check": str(step.get("check") or ""),
+                        "state": WAITING,
+                        "tries": int(step.get("tries", 0)) if isinstance(step.get("tries"), (int, float)) else 0,
+                        "own": bool(step.get("own"))
+                    }
+                    validated.append(validated_step)
+                elif not isinstance(step, dict):
+                    # Fallback: create minimal valid step with empty text
+                    try:
+                        validated.append({
+                            "id": str(uuid.uuid4().hex),
+                            "text": "",
+                            "check": "",
+                            "state": WAITING,
+                            "tries": 0,
+                            "own": False
+                        })
+                    except:
+                        pass
+            return validated
+
+        self.rounds = _validate_rounds(saved.get("rounds"))  # how often the AI thought of more, max 12 rounds
         self.MAX_ROUNDS = 12  # maximum number of rounds for auto-summary generation
         self.past = [{"text": str(old["text"]), "state": DONE if old.get("state") == DONE else FAILED} for old in saved.get("past") or [] if isinstance(old, dict) and old.get("text")]
-        self.steps = [{"id": str(step["id"]), "text": step["text"], "check": str(step.get("check") or ""), "note": str(step.get("note") or ""),
-                       "state": step["state"] if step.get("state") in (DONE, FAILED) else WAITING, "tries": step["tries"] if type(step.get("tries")) is int else 0,
-                       "own": bool(step.get("own"))}
-                      for step in saved.get("steps") or [] if isinstance(step, dict) and step.get("id") and isinstance(step.get("text"), str)]
+        self.steps = _validate_steps_value(saved.get("steps"))
 
     def _save(self):
         _write(self._path, {"goal": self.goal, "ready": self.ready, "working": self._working, "rounds": self.rounds, "past": self.past, "steps": self.steps})
